@@ -59,10 +59,14 @@ def _explain(p: Profile, ctx: AgentContext) -> None:
                inputs={"n_rows": p.n_rows, "n_cols": p.n_cols})
 
     cv = p.cv_strategy
-    alts = [("stratified (no groups)",
-             f"rows sharing '{cv.group_column}' could sit in both train and validation; scores rise but may "
-             "be optimistic if test groups are unseen (open team decision, see TODO in pipeline/profile.py)")] \
-        if cv.kind == "stratified_group" else [("stratified_group", "no column looks like a grouping key")]
+    if cv.kind == "stratified_group":
+        alts = [("stratified (no groups)", f"the task spec names '{cv.group_column}' as the grouping key")]
+    elif cv.robustness_group_column:
+        alts = [(f"stratified_group on {cv.robustness_group_column} as main split",
+                 "grouped folds hide classes that sit in a single group and are pessimistic when test groups "
+                 "also appear in train; kept as a robustness check instead")]
+    else:
+        alts = [("stratified_group", "no column looks like a grouping key")]
     ctx.decide("profiler", "Choose cross-validation strategy",
                f"{cv.kind}{f' on {cv.group_column}' if cv.group_column else ''}, {cv.n_splits} folds",
                rationale=[cv.reason], alternatives=alts)

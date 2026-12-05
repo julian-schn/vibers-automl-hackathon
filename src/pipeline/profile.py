@@ -56,19 +56,22 @@ def _mutual_info(X: pd.DataFrame, y: pd.Series, seed: int) -> dict[str, float]:
 
 
 def pick_cv_strategy(df: pd.DataFrame, types: dict[str, str], group_hint: str | None) -> CVStrategy:
-    # TODO(team): decide grouped vs stratified CV before tuning further.
-    # Grouping on assortment_wave_id (AGENTS.md default) scores LightGBM ~0.54 Macro-F1 (quick preset),
-    # plain stratified ~0.84. Every test wave also appears in train, so grouped CV may be too
-    # pessimistic for this test set; CONTACT_01/04 occur in only one wave. Open question on the
-    # whiteboard (docs/scaffold.excalidraw, Evaluation phase). The decision changes every CV
-    # score and the G4 baseline comparison, so make it once and log it in reports/experiments.md.
+    """Main split: stratified (team decision 2026-12-05, AGENTS.md section 4).
+
+    A grouping key named by the user (task_spec.group_column) makes the main split grouped.
+    A key only *guessed* from column names becomes a robustness check: grouped folds can hide
+    classes that live in a single group, and are too pessimistic when test groups also occur
+    in train (both true for the retail dataset).
+    """
     if group_hint and group_hint in df.columns:
-        return CVStrategy(kind="stratified_group", group_column=group_hint, reason="group column given in task_spec")
+        return CVStrategy(kind="stratified_group", group_column=group_hint,
+                          reason=f"group column '{group_hint}' set in the task spec")
     for c, t in types.items():
         if t == "categorical" and GROUP_NAME_RE.search(c) and 1 < df[c].nunique() < len(df) / 5:
             return CVStrategy(
-                kind="stratified_group", group_column=c,
-                reason=f"'{c}' looks like a grouping key with repeated values; keep groups in one fold",
+                kind="stratified", robustness_group_column=c,
+                reason=f"stratified main split; '{c}' looks like a grouping key, so grouped folds on it "
+                       "are reported as a robustness check",
             )
     return CVStrategy(kind="stratified", reason="no grouping key detected")
 
