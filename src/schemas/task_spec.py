@@ -23,6 +23,21 @@ class Budget(BaseModel):
     hardware: Literal["cpu"] = "cpu"
 
 
+class Constraints(BaseModel):
+    """Hard constraints stated by the user; only these remove models in the Phase 1 prefilter."""
+
+    cpu_only: bool = True
+    explainable_required: bool = False
+    proba_required: bool = False
+    fast_inference: bool = False
+    requested_models: list[str] = Field(default_factory=list, description="user restricted the search to these")
+
+
+class ModelChoice(BaseModel):
+    name: str
+    reason: str
+
+
 class TaskSpec(BaseModel):
     task_type: Literal["classification", "regression"] = "classification"
     target: str
@@ -34,5 +49,8 @@ class TaskSpec(BaseModel):
     output: OutputSpec = Field(default_factory=OutputSpec)
     budget: Budget = Field(default_factory=Budget)
     explainability: bool = True
+    constraints: Constraints = Field(default_factory=Constraints)
+    candidate_models: list[ModelChoice] = Field(default_factory=list, description="after the prefilter, with reason")
+    excluded_models: list[ModelChoice] = Field(default_factory=list, description="removed by a hard constraint")
     open_questions: list[str] = Field(default_factory=list)
     source: Literal["llm", "rules", "user"] = "rules"

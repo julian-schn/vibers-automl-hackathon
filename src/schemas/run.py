@@ -50,6 +50,9 @@ class RunCreate(BaseModel):
     test_dataset_id: str | None = None
     budget_preset: Literal["quick", "full"] = "quick"
     auto_approve: bool = Field(False, description="Skip human gates (for CLI / CI)")
+    docs: dict[str, str] | None = Field(
+        None, description="Project documents for the requirements agent, name -> plain text (clipped). "
+                          "Default: the repo's README.md, docs/problem_brief.md, docs/data_dictionary.md")
 
 
 class Run(BaseModel):

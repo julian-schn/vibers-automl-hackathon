@@ -9,7 +9,13 @@ from src.config import get_settings, load_yaml
 from src.llm.client import OpenAICompatClient
 
 # no "profiler": Phase 2 is a script without LLM (docs/pipeline.md)
-AGENTS = ["business", "feature", "experimenter", "validator", "translator"]
+AGENTS = ["requirements", "feature", "experimenter", "validator", "translator"]
+# old agent names still read from configs/agents.local.yaml overrides (issue #9: business -> requirements)
+ALIASES = {"business": "requirements"}
+
+
+def canonical(agent: str) -> str:
+    return ALIASES.get(agent, agent)
 
 
 def _merged() -> dict[str, Any]:
@@ -28,12 +34,19 @@ def _merged() -> dict[str, Any]:
 
 
 def agent_config(agent: str) -> dict[str, Any]:
+    agent = canonical(agent)
     cfg = _merged()
-    override = (cfg.get("agents") or {}).get(agent) or {}
+    agents = cfg.get("agents") or {}
+    override: dict[str, Any] = {}
+    for old, new in ALIASES.items():  # an override under the old name applies, the new name wins
+        if new == agent:
+            override.update(agents.get(old) or {})
+    override.update(agents.get(agent) or {})
     return {**(cfg.get("defaults") or {}), **override}
 
 
 def get_llm(agent: str) -> OpenAICompatClient | None:
+    agent = canonical(agent)
     if os.environ.get("AUTOML_NO_LLM"):
         return None
     cfg = agent_config(agent)

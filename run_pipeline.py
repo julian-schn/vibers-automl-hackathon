@@ -14,7 +14,8 @@ import time
 from pathlib import Path
 
 from src import store
-from src.orchestrator import Orchestrator, create_run
+from src.agents.requirements import read_docs
+from src.orchestrator import DEFAULT_DOCS, Orchestrator, create_run
 from src.schemas.run import RunCreate
 
 ROOT = Path(__file__).resolve().parent
@@ -27,6 +28,8 @@ def main() -> int:
     ap.add_argument("--prompt", default="Predict the contact for every row.")
     ap.add_argument("--preset", choices=["quick", "full"], default="full")
     ap.add_argument("--out", type=Path, default=ROOT / "outputs" / "submission.csv")
+    ap.add_argument("--docs", type=Path, nargs="*", default=[ROOT / p for p in DEFAULT_DOCS],
+                    help="project documents for the requirements agent (files or directories)")
     a = ap.parse_args()
     logging.basicConfig(level=logging.WARNING)
     # deterministic: every agent uses its rule-based fallback, even with a keyless local LLM
@@ -36,7 +39,8 @@ def main() -> int:
     tr = store.save_dataset(a.train.read_bytes(), a.train.name)
     te = store.save_dataset(a.test.read_bytes(), a.test.name)
     run = create_run(RunCreate(dataset_id=tr["dataset_id"], test_dataset_id=te["dataset_id"],
-                               prompt=a.prompt, budget_preset=a.preset, auto_approve=True))
+                               prompt=a.prompt, budget_preset=a.preset, auto_approve=True,
+                               docs=read_docs(a.docs)))
     run = Orchestrator(run.id).advance()
     for ev in store.read_events(run.id):
         print(f"[{ev.phase or '-':<24}] {ev.message}")

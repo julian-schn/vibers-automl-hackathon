@@ -1221,6 +1221,41 @@
         ],
         "title": "ColumnProfile"
       },
+      "Constraints": {
+        "properties": {
+          "cpu_only": {
+            "type": "boolean",
+            "title": "Cpu Only",
+            "default": true
+          },
+          "explainable_required": {
+            "type": "boolean",
+            "title": "Explainable Required",
+            "default": false
+          },
+          "proba_required": {
+            "type": "boolean",
+            "title": "Proba Required",
+            "default": false
+          },
+          "fast_inference": {
+            "type": "boolean",
+            "title": "Fast Inference",
+            "default": false
+          },
+          "requested_models": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Requested Models",
+            "description": "user restricted the search to these"
+          }
+        },
+        "type": "object",
+        "title": "Constraints",
+        "description": "Hard constraints stated by the user; only these remove models in the Phase 1 prefilter."
+      },
       "DatasetMeta": {
         "properties": {
           "dataset_id": {
@@ -1594,6 +1629,24 @@
         },
         "type": "object",
         "title": "Metric"
+      },
+      "ModelChoice": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "reason"
+        ],
+        "title": "ModelChoice"
       },
       "ModelMeta": {
         "properties": {
@@ -2145,6 +2198,21 @@
             "title": "Auto Approve",
             "description": "Skip human gates (for CLI / CI)",
             "default": false
+          },
+          "docs": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Docs",
+            "description": "Project documents for the requirements agent, name -> plain text (clipped). Default: the repo's README.md, docs/problem_brief.md, docs/data_dictionary.md"
           }
         },
         "type": "object",
@@ -2325,6 +2393,25 @@
             "type": "boolean",
             "title": "Explainability",
             "default": true
+          },
+          "constraints": {
+            "$ref": "#/components/schemas/Constraints"
+          },
+          "candidate_models": {
+            "items": {
+              "$ref": "#/components/schemas/ModelChoice"
+            },
+            "type": "array",
+            "title": "Candidate Models",
+            "description": "after the prefilter, with reason"
+          },
+          "excluded_models": {
+            "items": {
+              "$ref": "#/components/schemas/ModelChoice"
+            },
+            "type": "array",
+            "title": "Excluded Models",
+            "description": "removed by a hard constraint"
           },
           "open_questions": {
             "items": {

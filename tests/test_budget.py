@@ -79,7 +79,7 @@ def test_run_state_has_seconds_and_tokens_per_phase(budget_run):
     for agents in state["tokens_by_phase"].values():
         for t in agents.values():
             assert t["prompt"] > 0 and t["completion"] > 0
-    assert state["tokens_by_phase"][Phase.bu.value]["business"] == {"prompt": 100, "completion": 20}
+    assert state["tokens_by_phase"][Phase.bu.value]["requirements"] == {"prompt": 100, "completion": 20}
     assert sum(state["token_usage"].values()) == 120 * len(FakeLLM.calls)
     assert state["rollbacks"] == 0
 

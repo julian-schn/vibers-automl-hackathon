@@ -20,6 +20,8 @@ Without the server (no LLM calls, gates auto-approved):
 
 `run_pipeline.py` sets `AUTOML_NO_LLM=1` so every agent uses its rule-based fallback and the
 result is deterministic. Set the same variable on the server to switch all LLM calls off.
+`--docs PATH [PATH …]` passes project documents to the requirements agent (a directory expands to
+its `*.md` / `*.txt`); default: `README.md docs/problem_brief.md docs/data_dictionary.md`.
 
 A lean reference frontend (vanilla JS, no build) is served at <http://localhost:8000/ui/>
 from `frontend/`. Run without `--reload` while training: a reload restarts the worker
@@ -36,7 +38,7 @@ Generate a typed client, e.g. `npx openapi-typescript docs/api/openapi.json -o s
 ```text
  1. upload CSV               POST /datasets                  (multipart "file")  -> dataset_id
     (optional test CSV)      POST /datasets                                       -> test_dataset_id
- 2. describe use case        POST /runs {dataset_id, prompt, test_dataset_id?, budget_preset}
+ 2. describe use case        POST /runs {dataset_id, prompt, test_dataset_id?, budget_preset, docs?}
  3. watch progress           GET  /runs/{id}/events          (SSE)
  4. G1: confirm task         GET  /runs/{id}/task-spec       -> show + let user edit
                              PUT  /runs/{id}/task-spec       (optional edit)
@@ -90,6 +92,24 @@ the prompt; editing the task_spec via `PUT` first makes the edit stick.
 waiting at a gate is not counted), `rollbacks` (No-Go rollbacks used, max 1), `error`.
 The same object is stored as `outputs/runs/<id>/run_state.json` (runs written before were
 `run.json`, which is still read).
+
+### Phase 1: requirements agent
+
+`POST /runs` takes optional `docs` (`{name: plain text}`). Without it the repo's `README.md`,
+`docs/problem_brief.md` and `docs/data_dictionary.md` are used, so pass your own docs for another
+dataset. Each document is clipped (6,000 chars, 18,000 total). The LLM sees the prompt, the docs
+and the CSV header only, never cell values.
+
+`task_spec` gains `constraints` (`cpu_only`, `explainable_required`, `proba_required`,
+`fast_inference`, `requested_models`), `candidate_models[]{name, reason}` and
+`excluded_models[]{name, reason}`. The prefilter uses `configs/model_catalog.yaml` (one row per
+model: `explainable, cpu, categorical, class_weight, proba, speed`) and removes a model only for
+a hard constraint stated in the prompt or docs. LightGBM is never removed unless the user asks
+for other models only ("only CatBoost"). G1 also checks that the task_spec is complete
+(target, metric, output columns, budget, at least one candidate).
+
+The agent was renamed `business` → `requirements`; overrides under `business:` in
+`configs/agents.local.yaml` still apply.
 
 ### Hard budget
 
