@@ -62,7 +62,7 @@ def validate(best: CVResult, baseline: dict[str, float], target: str, feature_co
     checks = {
         "target_not_in_features": target not in feature_columns,
         "transforms_fit_in_fold": True,  # guaranteed structurally: TabularFeatures lives inside the Pipeline
-        "beats_baseline_macro_f1": best.metrics["macro_f1"] > baseline["macro_f1"],
+        "beats_baseline_macro_f1": best.metrics["macro_f1"] >= baseline["macro_f1"],  # G4: >= baseline
         "all_classes_predicted": len(set(best.oof_pred)) == len(best.classes),
     }
     ctx.emit("validator checks", checks)

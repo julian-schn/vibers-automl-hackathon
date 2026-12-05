@@ -123,7 +123,8 @@ the task_spec at G1 overrides them.
   (`max_tokens` of that agent in `configs/agents.yaml`); it uses its rule-based fallback instead.
 - Every budget hit is a `decision` event from `orchestrator` with `source: "rules"`.
 
-G4 (beats baseline) is a *soft* gate: a failed G4 is shown but the run still deploys.
+G4 (best CV Macro-F1 **≥** DecisionTree baseline, same folds) is a *soft* gate: a failed G4 is
+shown but the run still deploys.
 
 ### Phase 4 screening (#15)
 

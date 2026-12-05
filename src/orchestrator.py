@@ -42,7 +42,7 @@ GATES = [
     ("G1", "task_spec confirmed", True, Phase.bu),
     ("G2", "profile + CV strategy confirmed", True, Phase.du),
     ("G3", "features built inside CV folds, target excluded", False, Phase.dp),
-    ("G4", "CV Macro-F1 beats baseline on same folds", False, Phase.mod),
+    ("G4", "CV Macro-F1 ≥ DecisionTree baseline on same folds", False, Phase.mod),
     ("G5", "validator checks green", False, Phase.eval),
 ]
 
@@ -288,10 +288,10 @@ class Orchestrator:
         )
         store.write_json(self.dir / "cv_report.json", report.model_dump())
         self.run.best_metrics = {k: v for k, v in best.metrics.items() if k != "rows_evaluated"}
-        ok = best.metrics["macro_f1"] > base["macro_f1"]
+        ok = best.metrics["macro_f1"] >= base["macro_f1"]  # G4 = best ≥ DecisionTree baseline (Beschluss #16/17)
         self.ctx.decide("orchestrator", "Gate G4: compare against baseline", "pass" if ok else "fail (soft, run continues)",
                         rationale=[f"best ({best.model}) Macro-F1 {best.metrics['macro_f1']:.4f} vs DecisionTree "
-                                   f"{base['macro_f1']:.4f}, same folds",
+                                   f"{base['macro_f1']:.4f}, same folds; pass if ≥",
                                    "G4 is soft: a quick run that loses still deploys so the UI has a model, but stays flagged"],
                         source="metrics")
         # soft gate: a quick run that loses to the baseline still deploys, but is flagged
