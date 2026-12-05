@@ -1619,7 +1619,7 @@
           "kind": {
             "type": "string",
             "title": "Kind",
-            "description": "baseline | candidate",
+            "description": "baseline | candidate | tuning | ensemble",
             "default": "candidate"
           },
           "fold_macro_f1": {

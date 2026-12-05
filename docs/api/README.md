@@ -173,6 +173,27 @@ tuning; the best one is deployed.
 - A candidate that raises is logged as a discard decision and skipped; one scoring below the
   Dummy baseline carries the reason in `comment`.
 
+### Phase 4 tuning, ensemble, weight vector (#16)
+
+After screening, `tune_and_select` (`src/agents/experimenter.py`) tunes the top 2, may average
+them, and may add a per-class weight vector. Each step is kept only if it raises CV Macro-F1, and
+each one is an agent decision with `inputs.before` / `inputs.after`.
+
+- Preset key `tune_trials` (`quick` 3, `full` 15): fixed Optuna TPE trials (seed 42) over the
+  top 2. These values were picked without a timing run. The remaining time budget is
+  only an emergency brake. The `experimenter` agent (now enabled in `configs/agents.yaml`) picks
+  how to split the trials from a fixed menu; without an LLM the split is equal.
+- `experiments.jsonl`: new `kind` values `tuning` (one line per trial) and `ensemble`.
+- `best_model.json`: `model` is `"ensemble"` when the mean of the top 2 won. In that case `params`
+  is `{}`, `variant` is e.g. `tree+linear`, and the parts are in `members[]`
+  (`model, variant, params, macro_f1, fold_macro_f1`). `members[]` is always present, with one
+  entry for a single model. `class_weights` (`{class: w}` or `null`), `selection` (Macro-F1 per
+  step) and `fold_macro_f1` are new. `metrics` and `cv_report.json` describe the final selection.
+- Gotcha: `oof_proba.npy` stays **unweighted**. Labels are `argmax(p · w)` with `class_weights`.
+  The same holds for deployment: the model's `predict_proba` and `confidence` / `top_k` in
+  `/predict` are unweighted; only `label` and `submission.csv` use the weights. Model `meta.json`
+  gains `class_weights` and `members`. An ensemble is saved as `src.models.ensemble.MeanEnsemble`.
+
 ## SSE events
 
 `GET /runs/{id}/events` sends `event: <type>`, `id: <n>`, `data: <Event JSON>`:

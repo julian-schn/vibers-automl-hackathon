@@ -17,16 +17,18 @@ import pandas as pd
 from src import store
 from src.agents.base import AgentContext
 from src.agents.requirements import propose_task_spec, read_docs
-from src.agents.experimenter import run_experiments
+from src.agents.experimenter import run_experiments, tune_and_select
 from src.agents.feature import plan_features
 from src.agents.profiler import run_profiler
 from src.agents.validator import validate, validate_submission
 from src.config import ROOT, get_settings
 from src.llm.client import TokenMeter
-from src.evaluation.score import confusion
+from src.evaluation.score import confusion, score
 from src.models.catalog import DEFAULT_MODEL
+from src.models.ensemble import MeanEnsemble
 from src.models.portfolio import build_estimator
-from src.models.train_cv import fit_full, train_cv
+from src.models.train_cv import build_model, fit_full, train_cv
+from src.models.weights import predict_labels, weight_vector, weighted_argmax
 from src.features.checks import leakage_checks
 from src.features.transforms import TabularFeatures
 from src.pipeline.folds import make_folds
@@ -308,33 +310,41 @@ class Orchestrator:
 
         screening = run_experiments(X, y, folds, plan, self.preset, self.ctx, on_exp,
                                     candidate_models=[m.name for m in spec.candidate_models])
-        best, base = screening.best, screening.baselines["decision_tree"]["metrics"]
+        sel = tune_and_select(X, y, folds, plan, self.preset, self.ctx, screening, on_exp)
+        base = screening.baselines["decision_tree"]["metrics"]
+        lead = sel.members[0]
+        members = [{"model": r.model, "variant": r.variant, "params": r.params, "macro_f1": r.metrics["macro_f1"],
+                    "fold_macro_f1": r.fold_macro_f1} for r in sel.members]
+        # "model"/"variant"/"params" describe the deployed estimator; an ensemble lists its parts in "members"
+        name = "ensemble" if sel.is_ensemble else lead.model
         store.write_json(self.dir / "best_model.json", {
-            "model": best.model, "variant": best.variant, "params": best.params, "features": best.feature_options,
-            "metrics": best.metrics,
+            "model": name, "variant": "+".join(m["variant"] for m in members),
+            "params": {} if sel.is_ensemble else lead.params, "features": plan,
+            "metrics": sel.metrics, "fold_macro_f1": sel.fold_macro_f1,
+            "members": members, "class_weights": sel.class_weights, "selection": sel.history,
             "top": [{"model": r.model, "variant": r.variant, "params": r.params, "macro_f1": r.metrics["macro_f1"]}
                     for r in screening.top],
             "baselines": {k: v["metrics"] for k, v in screening.baselines.items()},
         })
-        np.save(self.dir / "oof_proba.npy", best.oof_proba)
+        np.save(self.dir / "oof_proba.npy", sel.oof_proba)  # unweighted; labels = argmax(p · class_weights)
         report = CVReport(
-            metrics=best.metrics, per_class=best.per_class, labels=best.classes,
-            confusion_matrix=confusion(y, best.oof_pred, best.classes), baseline=base,
-            robustness=self._robustness(df, X, y, best),
+            metrics=sel.metrics, per_class=sel.per_class, labels=sel.classes,
+            confusion_matrix=confusion(y, sel.oof_pred, sel.classes), baseline=base,
+            robustness=self._robustness(df, X, y, sel),
         )
         store.write_json(self.dir / "cv_report.json", report.model_dump())
-        self.run.best_metrics = {k: v for k, v in best.metrics.items() if k != "rows_evaluated"}
-        ok = best.metrics["macro_f1"] >= base["macro_f1"]  # G4 = best ≥ DecisionTree baseline (Beschluss #16/17)
+        self.run.best_metrics = {k: v for k, v in sel.metrics.items() if k != "rows_evaluated"}
+        f1 = sel.metrics["macro_f1"]
+        ok = f1 >= base["macro_f1"]  # G4 = best ≥ DecisionTree baseline (Beschluss #16/17)
         self.ctx.decide("orchestrator", "Gate G4: compare against baseline", "pass" if ok else "fail (soft, run continues)",
-                        rationale=[f"best ({best.model}) Macro-F1 {best.metrics['macro_f1']:.4f} vs DecisionTree "
-                                   f"{base['macro_f1']:.4f}, same folds; pass if ≥",
+                        rationale=[f"selected ({name}{', weighted' if sel.weights else ''}) Macro-F1 {f1:.4f} vs "
+                                   f"DecisionTree {base['macro_f1']:.4f}, same folds; pass if ≥",
                                    "G4 is soft: a quick run that loses still deploys so the UI has a model, but stays flagged"],
                         source="metrics")
         # soft gate: a quick run that loses to the baseline still deploys, but is flagged
-        self._gate("G4", ok,
-                   f"macro_f1 {best.metrics['macro_f1']:.4f} vs baseline {base['macro_f1']:.4f}", hard=False)
+        self._gate("G4", ok, f"macro_f1 {f1:.4f} vs baseline {base['macro_f1']:.4f}", hard=False)
 
-    def _robustness(self, df, X, y, best) -> dict[str, Any] | None:
+    def _robustness(self, df, X, y, sel) -> dict[str, Any] | None:
         """Re-score the best config on folds grouped by the detected grouping key (AGENTS.md 4)."""
         group = self.profile().cv_strategy.robustness_group_column
         if not group or not self.preset.get("robustness_check") or group not in df.columns:
@@ -347,19 +357,23 @@ class Orchestrator:
         self._step(f"robustness check: best config on folds grouped by {group}", {"group_column": group})
         g_folds = make_folds(y, CVStrategy(kind="stratified_group", group_column=group), df[group],
                              self.preset["n_splits"], self.settings.seed)
-        res = train_cv(X, y, g_folds, best.params, best.feature_options, seed=self.settings.seed,
-                       variant=best.variant, estimator=build_estimator(best.model, best.params))
-        main, robust = best.metrics["macro_f1"], res.metrics["macro_f1"]
-        missing = sorted(set(best.classes) - set(res.oof_pred))
+        runs = [train_cv(X, y, g_folds, m.params, m.feature_options, seed=self.settings.seed,
+                         variant=m.variant, estimator=build_estimator(m.model, m.params)) for m in sel.members]
+        proba = np.mean([r.oof_proba for r in runs], axis=0)
+        pred = np.array(sel.classes)[weighted_argmax(proba, None if sel.weights is None else np.array(sel.weights))]
+        metrics = score(y, pred)["metrics"]
+        main, robust = sel.metrics["macro_f1"], metrics["macro_f1"]
+        missing = sorted(set(sel.classes) - set(pred))
         self.ctx.decide(
             "orchestrator", "Robustness check on grouped folds", f"Macro-F1 {robust:.4f} (main split {main:.4f})",
-            rationale=[f"same config re-scored with StratifiedGroupKFold on '{group}', {self.preset['n_splits']} folds",
+            rationale=[f"same config (members, ensemble, weights) re-scored with StratifiedGroupKFold on '{group}', "
+                       f"{self.preset['n_splits']} folds",
                        f"drop of {main - robust:.4f}: how much the score relies on groups seen in training",
                        f"classes never predicted when grouped: {', '.join(missing)}" if missing
                        else "every class is still predicted"],
             source="metrics")
         return {"group_column": group, "n_splits": self.preset["n_splits"],
-                "metrics": {k: v for k, v in res.metrics.items() if k != "rows_evaluated"}}
+                "metrics": {k: v for k, v in metrics.items() if k != "rows_evaluated"}}
 
     def evaluation(self):
         self._enter(Phase.eval)
@@ -369,7 +383,9 @@ class Orchestrator:
         from src.models.train_cv import CVResult
         best_cfg = store.read_json(self.dir / "best_model.json")
         oof = np.load(self.dir / "oof_proba.npy")
-        best = CVResult(params=best_cfg["params"], oof_proba=oof, oof_pred=np.array(report.labels)[oof.argmax(1)],
+        w = weight_vector(report.labels, best_cfg.get("class_weights"))
+        best = CVResult(params=best_cfg["params"], oof_proba=oof,
+                        oof_pred=np.array(report.labels)[weighted_argmax(oof, w)],
                         classes=report.labels, metrics=report.metrics, per_class=report.per_class,
                         fold_macro_f1=[], seconds=0)
         checks = validate(best, report.baseline, spec.target, list(self._X(df, spec).columns), self.ctx)
@@ -386,10 +402,16 @@ class Orchestrator:
         df, _ = self._train_frame(spec)
         t0 = time.perf_counter()
         name, variant = best_cfg.get("model", DEFAULT_MODEL), best_cfg.get("variant", "tree")
-        # runs from before #15 stored only LightGBM overrides: rebuild those via DEFAULT_PARAMS
-        est = build_estimator(name, best_cfg["params"]) if "model" in best_cfg else None
-        model = fit_full(self._X(df, spec), df[spec.target], best_cfg["params"], best_cfg["features"],
-                         self.settings.seed, variant=variant, estimator=est)
+        weights = best_cfg.get("class_weights")
+        if len(best_cfg.get("members", [])) > 1:  # top-2 ensemble (#16): refit both, average probabilities
+            model = MeanEnsemble([build_model(m["params"], best_cfg["features"], self.settings.seed, m["variant"],
+                                              build_estimator(m["model"], m["params"]))
+                                  for m in best_cfg["members"]]).fit(self._X(df, spec), df[spec.target].astype(str))
+        else:
+            # runs from before #15 stored only LightGBM overrides: rebuild those via DEFAULT_PARAMS
+            est = build_estimator(name, best_cfg["params"]) if "model" in best_cfg else None
+            model = fit_full(self._X(df, spec), df[spec.target], best_cfg["params"], best_cfg["features"],
+                             self.settings.seed, variant=variant, estimator=est)
         model_id = store.new_id("mdl")
         mdir = store.model_dir(model_id)
         mdir.mkdir(parents=True)
@@ -397,7 +419,8 @@ class Orchestrator:
         meta = {
             "model_id": model_id, "run_id": self.run.id, "target": spec.target, "id_column": spec.id_column,
             "classes": list(model.classes_), "metrics": best_cfg["metrics"], "params": best_cfg["params"],
-            "model_name": name, "variant": variant,
+            "model_name": name, "variant": variant, "members": best_cfg.get("members", []),
+            "class_weights": weights,  # labels = argmax(p · w); probabilities stay unweighted
             "drivers": _drivers(model), "input_columns": list(self._X(df, spec).columns),
             "created_at": store.now().isoformat(), "fit_seconds": round(time.perf_counter() - t0, 1),
         }
@@ -405,14 +428,18 @@ class Orchestrator:
         self.run.model_id = model_id
         self._step("model saved", {"model_id": model_id})
         self.ctx.decide("orchestrator", "Deploy the final model", f"refit best config on {len(df):,} rows",
-                        rationale=[f"best model: {name} ({variant} variant), params {best_cfg['params']}",
+                        rationale=[f"best model: {name} ({variant} variant), params {best_cfg['params']}"
+                                   if name != "ensemble" else
+                                   f"ensemble: mean of {', '.join(m['model'] for m in best_cfg['members'])}",
+                                   "labels use the per-class weight vector (argmax p · w)" if weights
+                                   else "labels = argmax of the probabilities (no weight vector)",
                                    "refit on all training rows of this run (CV models are discarded)",
                                    f"most influential inputs: {', '.join(meta['drivers']) or 'n/a for this model'}"],
                         inputs={"model_id": model_id, "fit_seconds": meta["fit_seconds"]}, source="metrics")
 
         if self.run.test_dataset_id:
             test = store.load_dataset(self.run.test_dataset_id)
-            pred = model.predict(test[meta["input_columns"]])
+            pred = predict_labels(model, test[meta["input_columns"]], weights)
             id_col = spec.id_column or "row_id"
             ids = test[id_col] if id_col in test else pd.Series(range(len(test)), name=id_col)
             sub = pd.DataFrame({id_col: ids, spec.target: pred})
@@ -478,7 +505,12 @@ def _drivers(model, top: int = 5) -> list[str]:
 
     Tree models: ``feature_importances_``; linear models: mean |coefficient| over classes.
     Models with neither, or names that do not line up, give an empty list instead of an error.
+    An ensemble interleaves its members' rankings.
     """
+    if hasattr(model, "members_"):
+        ranked = [_drivers(m, top) for m in model.members_]
+        merged = [c for group in zip(*ranked) for c in group] + [c for r in ranked for c in r]
+        return list(dict.fromkeys(merged))[:top]
     est = model.named_steps["model"]
     imp = getattr(est, "feature_importances_", None)
     if imp is None and getattr(est, "coef_", None) is not None:

@@ -17,6 +17,7 @@ import pandas as pd
 from src import store
 from src.agents.base import AgentContext
 from src.agents.translator import explain
+from src.models.weights import predict_labels, weight_vector, weighted_argmax
 from src.schemas.prediction import ClassScore, Prediction, PredictResponse
 
 MAX_LLM_EXPLANATIONS = 20  # per request, to bound token cost
@@ -44,20 +45,22 @@ def predict_rows(model_id: str, rows: list[dict[str, Any]], top_k: int = 3, expl
     df = pd.DataFrame(rows)
     proba = model.predict_proba(_frame(df.copy(), meta))
     classes = list(model.classes_)
+    # label = argmax(p · w) with the per-class weight vector (#16); confidence and top_k stay unweighted
+    labels = weighted_argmax(proba, weight_vector(classes, meta.get("class_weights")))
     id_col = meta.get("id_column")
     preds = []
     for i, p in enumerate(proba):
         order = np.argsort(p)[::-1][:top_k]
         top = [ClassScore(label=classes[j], probability=round(float(p[j]), 4)) for j in order]
+        label, conf = classes[labels[i]], round(float(p[labels[i]]), 4)
         text = None
         if explain_:
             drivers = [(c, rows[i].get(c)) for c in meta["drivers"][:3]]
-            runner = (top[1].label, top[1].probability) if len(top) > 1 else None
-            text = explain(top[0].label, top[0].probability, runner, drivers, ctx,
-                           use_llm=i < MAX_LLM_EXPLANATIONS)
+            runner = next(((t.label, t.probability) for t in top if t.label != label), None)
+            text = explain(label, conf, runner, drivers, ctx, use_llm=i < MAX_LLM_EXPLANATIONS)
         preds.append(Prediction(
             row_id=str(rows[i][id_col]) if id_col and id_col in rows[i] else None,
-            label=top[0].label, confidence=top[0].probability, top_k=top, explanation=text,
+            label=label, confidence=conf, top_k=top, explanation=text,
         ))
     return PredictResponse(model_id=model_id, predictions=preds)
 
@@ -66,7 +69,8 @@ def predict_frame(model_id: str, df: pd.DataFrame) -> pd.DataFrame:
     model, meta = load_model(model_id)
     id_col = meta.get("id_column") or "row_id"
     ids = df[id_col] if id_col in df else pd.Series(range(len(df)), name=id_col)
-    return pd.DataFrame({id_col: ids, meta["target"]: model.predict(_frame(df.copy(), meta))})
+    labels = predict_labels(model, _frame(df.copy(), meta), meta.get("class_weights"))
+    return pd.DataFrame({id_col: ids, meta["target"]: labels})
 
 
 def main() -> int:
