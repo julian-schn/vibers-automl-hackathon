@@ -27,6 +27,11 @@ async def upload(file: UploadFile = File(...)):
     return store.save_dataset(await file.read(), file.filename or "data.csv")
 
 
+@router.get("", response_model=list[DatasetMeta], summary="All uploaded datasets, newest first")
+def list_all():
+    return store.list_datasets()
+
+
 @router.get("/{dataset_id}", response_model=DatasetPreview, summary="Dataset metadata + first 20 rows")
 def get(dataset_id: str):
     try:

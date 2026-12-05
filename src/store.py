@@ -60,6 +60,12 @@ def load_dataset(dataset_id: str, nrows: int | None = None) -> pd.DataFrame:
     return pd.read_csv(path, low_memory=False, nrows=nrows)
 
 
+def list_datasets() -> list[dict[str, Any]]:
+    d = root() / "datasets"
+    metas = [read_json(p) for p in d.glob("*/meta.json")] if d.exists() else []
+    return sorted(metas, key=lambda m: m["created_at"], reverse=True)
+
+
 def dataset_meta(dataset_id: str) -> dict[str, Any]:
     return read_json(dataset_dir(dataset_id) / "meta.json")
 

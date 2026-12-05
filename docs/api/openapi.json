@@ -7,6 +7,29 @@
   },
   "paths": {
     "/datasets": {
+      "get": {
+        "tags": [
+          "datasets"
+        ],
+        "summary": "All uploaded datasets, newest first",
+        "operationId": "list_all_datasets_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DatasetMeta"
+                  },
+                  "type": "array",
+                  "title": "Response List All Datasets Get"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "tags": [
           "datasets"

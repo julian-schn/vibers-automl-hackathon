@@ -4,9 +4,11 @@ import logging
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
+from fastapi.staticfiles import StaticFiles
 
 from src.api.routes import agents, datasets, models, runs
-from src.config import get_settings
+from src.config import ROOT, get_settings
 
 logging.basicConfig(level=logging.INFO)
 
@@ -26,3 +28,13 @@ for r in (datasets.router, runs.router, models.router, agents.router):
 @app.get("/health", tags=["meta"])
 def health():
     return {"status": "ok"}
+
+
+@app.get("/", include_in_schema=False)
+def index():
+    return RedirectResponse("/ui/")
+
+
+# lean web frontend (frontend/), same origin as the API -> no CORS needed
+if (ROOT / "frontend").is_dir():
+    app.mount("/ui", StaticFiles(directory=ROOT / "frontend", html=True), name="ui")
