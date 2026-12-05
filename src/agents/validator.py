@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import importlib.util
+import time
 from functools import lru_cache
 
 import numpy as np
 import pandas as pd
+from sklearn.dummy import DummyClassifier
 
 from src.agents.base import AgentContext
 from src.config import ROOT
@@ -23,8 +25,16 @@ def _baseline_module():
     return mod
 
 
-def baseline_cv(X: pd.DataFrame, y: pd.Series, folds: np.ndarray, date_columns: list[str]) -> dict[str, float]:
-    """Reference DecisionTree from baseline/baseline_model.py on the SAME folds."""
+BASELINES = ("dummy", "decision_tree")
+
+
+def baseline_run(X: pd.DataFrame, y: pd.Series, folds: np.ndarray, date_columns: list[str],
+                 kind: str = "decision_tree") -> dict:
+    """One brief baseline on the SAME folds: ``dummy`` (most frequent class) or ``decision_tree``
+    (baseline/baseline_model.py). Returns ``{metrics, fold_macro_f1, seconds}``."""
+    if kind not in BASELINES:
+        raise ValueError(f"unknown baseline {kind!r}, expected one of {BASELINES}")
+    t0 = time.perf_counter()
     bm = _baseline_module()
     Xd = X.copy()
     for c in date_columns:
@@ -32,10 +42,19 @@ def baseline_cv(X: pd.DataFrame, y: pd.Series, folds: np.ndarray, date_columns: 
     y = y.astype(str).reset_index(drop=True)
     Xd = Xd.reset_index(drop=True)
     pred = np.empty(len(y), dtype=object)
+    fold_f1 = []
     for k in sorted(set(folds)):
         tr, va = folds != k, folds == k
-        pred[va] = bm.build_pipeline(Xd[tr]).fit(Xd[tr], y[tr]).predict(Xd[va])
-    return score(y, pred)["metrics"]
+        model = DummyClassifier(strategy="most_frequent") if kind == "dummy" else bm.build_pipeline(Xd[tr])
+        pred[va] = model.fit(Xd[tr], y[tr]).predict(Xd[va])
+        fold_f1.append(score(y[va], pred[va])["metrics"]["macro_f1"])
+    return {"metrics": score(y, pred)["metrics"], "fold_macro_f1": fold_f1,
+            "seconds": round(time.perf_counter() - t0, 1)}
+
+
+def baseline_cv(X: pd.DataFrame, y: pd.Series, folds: np.ndarray, date_columns: list[str]) -> dict[str, float]:
+    """Reference DecisionTree from baseline/baseline_model.py on the SAME folds."""
+    return baseline_run(X, y, folds, date_columns, "decision_tree")["metrics"]
 
 
 def validate(best: CVResult, baseline: dict[str, float], target: str, feature_columns: list[str],

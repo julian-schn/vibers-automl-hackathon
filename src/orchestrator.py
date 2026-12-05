@@ -20,10 +20,12 @@ from src.agents.requirements import propose_task_spec, read_docs
 from src.agents.experimenter import run_experiments
 from src.agents.feature import plan_features
 from src.agents.profiler import run_profiler
-from src.agents.validator import baseline_cv, validate, validate_submission
+from src.agents.validator import validate, validate_submission
 from src.config import ROOT, get_settings
 from src.llm.client import TokenMeter
 from src.evaluation.score import confusion
+from src.models.catalog import DEFAULT_MODEL
+from src.models.portfolio import build_estimator
 from src.models.train_cv import fit_full, train_cv
 from src.pipeline.folds import make_folds
 from src.pipeline.profile import stratified_sample
@@ -268,11 +270,16 @@ class Orchestrator:
                 f.write(exp.model_dump_json() + "\n")
             self._emit("experiment_logged", f"{exp.name}: macro_f1={exp.macro_f1:.4f}", exp.model_dump())
 
-        best, _ = run_experiments(X, y, folds, plan, self.preset, self.ctx, on_exp)
-        self._step("baseline DecisionTree on same folds", {})
-        base = baseline_cv(X, y, folds, plan["date_columns"])
-        store.write_json(self.dir / "best_model.json", {"params": best.params, "features": best.feature_options,
-                                                        "metrics": best.metrics})
+        screening = run_experiments(X, y, folds, plan, self.preset, self.ctx, on_exp,
+                                    candidate_models=[m.name for m in spec.candidate_models])
+        best, base = screening.best, screening.baselines["decision_tree"]["metrics"]
+        store.write_json(self.dir / "best_model.json", {
+            "model": best.model, "variant": best.variant, "params": best.params, "features": best.feature_options,
+            "metrics": best.metrics,
+            "top": [{"model": r.model, "variant": r.variant, "params": r.params, "macro_f1": r.metrics["macro_f1"]}
+                    for r in screening.top],
+            "baselines": {k: v["metrics"] for k, v in screening.baselines.items()},
+        })
         np.save(self.dir / "oof_proba.npy", best.oof_proba)
         report = CVReport(
             metrics=best.metrics, per_class=best.per_class, labels=best.classes,
@@ -283,11 +290,12 @@ class Orchestrator:
         self.run.best_metrics = {k: v for k, v in best.metrics.items() if k != "rows_evaluated"}
         ok = best.metrics["macro_f1"] > base["macro_f1"]
         self.ctx.decide("orchestrator", "Gate G4: compare against baseline", "pass" if ok else "fail (soft, run continues)",
-                        rationale=[f"best Macro-F1 {best.metrics['macro_f1']:.4f} vs DecisionTree {base['macro_f1']:.4f}, same folds",
+                        rationale=[f"best ({best.model}) Macro-F1 {best.metrics['macro_f1']:.4f} vs DecisionTree "
+                                   f"{base['macro_f1']:.4f}, same folds",
                                    "G4 is soft: a quick run that loses still deploys so the UI has a model, but stays flagged"],
                         source="metrics")
         # soft gate: a quick run that loses to the baseline still deploys, but is flagged
-        self._gate("G4", best.metrics["macro_f1"] > base["macro_f1"],
+        self._gate("G4", ok,
                    f"macro_f1 {best.metrics['macro_f1']:.4f} vs baseline {base['macro_f1']:.4f}", hard=False)
 
     def _robustness(self, df, X, y, best) -> dict[str, Any] | None:
@@ -303,7 +311,8 @@ class Orchestrator:
         self._step(f"robustness check: best config on folds grouped by {group}", {"group_column": group})
         g_folds = make_folds(y, CVStrategy(kind="stratified_group", group_column=group), df[group],
                              self.preset["n_splits"], self.settings.seed)
-        res = train_cv(X, y, g_folds, best.params, best.feature_options, seed=self.settings.seed)
+        res = train_cv(X, y, g_folds, best.params, best.feature_options, seed=self.settings.seed,
+                       variant=best.variant, estimator=build_estimator(best.model, best.params))
         main, robust = best.metrics["macro_f1"], res.metrics["macro_f1"]
         missing = sorted(set(best.classes) - set(res.oof_pred))
         self.ctx.decide(
@@ -340,8 +349,11 @@ class Orchestrator:
         best_cfg = store.read_json(self.dir / "best_model.json")
         df, _ = self._train_frame(spec)
         t0 = time.perf_counter()
+        name, variant = best_cfg.get("model", DEFAULT_MODEL), best_cfg.get("variant", "tree")
+        # runs from before #15 stored only LightGBM overrides: rebuild those via DEFAULT_PARAMS
+        est = build_estimator(name, best_cfg["params"]) if "model" in best_cfg else None
         model = fit_full(self._X(df, spec), df[spec.target], best_cfg["params"], best_cfg["features"],
-                         self.settings.seed)
+                         self.settings.seed, variant=variant, estimator=est)
         model_id = store.new_id("mdl")
         mdir = store.model_dir(model_id)
         mdir.mkdir(parents=True)
@@ -349,6 +361,7 @@ class Orchestrator:
         meta = {
             "model_id": model_id, "run_id": self.run.id, "target": spec.target, "id_column": spec.id_column,
             "classes": list(model.classes_), "metrics": best_cfg["metrics"], "params": best_cfg["params"],
+            "model_name": name, "variant": variant,
             "drivers": _drivers(model), "input_columns": list(self._X(df, spec).columns),
             "created_at": store.now().isoformat(), "fit_seconds": round(time.perf_counter() - t0, 1),
         }
@@ -356,9 +369,9 @@ class Orchestrator:
         self.run.model_id = model_id
         self._step("model saved", {"model_id": model_id})
         self.ctx.decide("orchestrator", "Deploy the final model", f"refit best config on {len(df):,} rows",
-                        rationale=[f"best config: {best_cfg['params']}",
+                        rationale=[f"best model: {name} ({variant} variant), params {best_cfg['params']}",
                                    "refit on all training rows of this run (CV models are discarded)",
-                                   f"most influential inputs: {', '.join(meta['drivers'])}"],
+                                   f"most influential inputs: {', '.join(meta['drivers']) or 'n/a for this model'}"],
                         inputs={"model_id": model_id, "fit_seconds": meta["fit_seconds"]}, source="metrics")
 
         if self.run.test_dataset_id:
@@ -425,11 +438,34 @@ def _labelled(df: pd.DataFrame, target: str) -> pd.DataFrame:
 
 
 def _drivers(model, top: int = 5) -> list[str]:
-    """Top raw input columns by LightGBM split importance (derived features map back to their source)."""
-    names = model.named_steps["features"].get_feature_names_out()
-    imp = model.named_steps["model"].feature_importances_
+    """Top raw input columns by model importance (derived features map back to their source).
+
+    Tree models: ``feature_importances_``; linear models: mean |coefficient| over classes.
+    Models with neither, or names that do not line up, give an empty list instead of an error.
+    """
+    est = model.named_steps["model"]
+    imp = getattr(est, "feature_importances_", None)
+    if imp is None and getattr(est, "coef_", None) is not None:
+        imp = np.abs(np.atleast_2d(est.coef_)).mean(0)
+    if imp is None:
+        return []
+    try:
+        names = [str(n) for n in model.named_steps["features"].get_feature_names_out()]
+    except Exception:
+        return []
+    if len(names) != len(imp):
+        return []
     agg: dict[str, float] = {}
     for n, v in zip(names, imp):
-        raw = n.split("__")[0]
-        agg[raw] = agg.get(raw, 0) + float(v)
+        agg[_raw_column(n)] = agg.get(_raw_column(n), 0) + float(v)
     return sorted(agg, key=agg.get, reverse=True)[:top]
+
+
+def _raw_column(name: str) -> str:
+    """'num__qty' / 'onehot__category_X' / 'num__missingindicator_qty' / 'start__end' -> source column."""
+    head, sep, rest = name.partition("__")
+    if sep and head in ("num", "onehot", "target"):  # LinearEncoder's ColumnTransformer prefix
+        name = rest.removeprefix("missingindicator_")
+        if head == "onehot":
+            name = name.rsplit("_", 1)[0]
+    return name.split("__")[0]

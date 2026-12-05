@@ -96,11 +96,11 @@ def test_token_budget_forces_every_agent_into_fallback(budget_run):
 def test_time_budget_stops_experiments_but_still_deploys(budget_run):
     from src import store
 
-    run = budget_run(max_minutes=1e-6, candidates=3)
+    run = budget_run(max_minutes=1e-6)
     assert run.status == "completed", run.error
     assert run.model_id
-    lines = (store.run_dir(run.id) / "experiments.jsonl").read_text().strip().splitlines()
-    assert len(lines) == 1  # first experiment runs, the other two are skipped
+    lines = [json.loads(x) for x in (store.run_dir(run.id) / "experiments.jsonl").read_text().strip().splitlines()]
+    assert [e["kind"] for e in lines] == ["baseline", "baseline", "candidate"]  # first candidate runs, rest skipped
     titles = [d["title"] for d in _decisions(run.id)]
     assert "Time budget: stop experiments" in titles
     assert any(t.startswith("Time budget reached after") for t in titles)
