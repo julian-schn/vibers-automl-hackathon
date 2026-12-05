@@ -68,6 +68,20 @@ stratified sample: a preset's `sample_rows` and `max_memory_mb` (`configs/base.y
 budget, and classes under 30 rows are never sampled down. An ID is an integer or text column
 where at least 99 % of rows hold a distinct value; unique floats count as measurements.
 
+`profile.json` is for scripts and the UI. LLM prompts get `profile_llm.json`
+(`GET /runs/{id}/profile/llm`, built by `src/pipeline/llm_view.py:profile_for_llm`): the
+top-N columns by mutual information plus target, quality, scope and CV summaries, shrunk until
+it fits ~4k tokens. Tokens are estimated as compact-JSON characters / 4, so the number is
+provider-neutral, not exact. It carries column and class names, never cell values. The retail
+data fits whole (all 37 columns, ~900 tokens); wide data loses its lowest-signal columns first.
+
+`GET /runs/{id}/schema` returns the run's generated `schema.py` (pandera) as text. It is
+standalone: `validate(df)` raises on a missing feature column, a value of the wrong kind
+(text in a numeric column, a fraction in an integer column, an unparseable date) or a missing
+value in a column that had none in train or test. A category outside the known set (≤ 50
+levels) only warns, since the models handle unseen levels. The target is not in the schema and
+extra columns are allowed, so test features and full training rows both validate.
+
 Data preparation (Phase 3) removes only IDs and truly constant columns; near-constant and
 identical columns stay. `GET /runs/{id}/feature-plan` returns the switches for the generic
 generators in `src/features/generators.py`: pairwise date differences, far-future date flags,

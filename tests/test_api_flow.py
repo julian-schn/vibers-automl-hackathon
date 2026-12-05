@@ -43,6 +43,8 @@ def test_end_to_end_with_gates(tiny_df, outputs):
     run = _wait(client, rid, "awaiting_approval")
     assert run["phase"] == "data_understanding"
     assert client.get(f"/runs/{rid}/profile").json()["cv_strategy"]["group_column"] == "batch_wave"
+    assert client.get(f"/runs/{rid}/profile/llm").json()["token_estimate"] <= 4000
+    assert "def validate" in client.get(f"/runs/{rid}/schema").text
     assert client.post(f"/runs/{rid}/gates/G2/approve", json={"approved": True}).status_code == 200
 
     run = _wait(client, rid, "completed")

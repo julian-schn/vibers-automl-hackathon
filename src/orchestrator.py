@@ -26,7 +26,9 @@ from src.llm.client import TokenMeter
 from src.evaluation.score import confusion
 from src.models.train_cv import fit_full, train_cv
 from src.pipeline.folds import make_folds
+from src.pipeline.llm_view import profile_for_llm
 from src.pipeline.profile import stratified_sample
+from src.pipeline.schema import write_schema
 from src.schemas.experiment import CVReport
 from src.schemas.profile import CVStrategy, Profile
 from src.schemas.run import Gate, GateStatus, Phase, Run, RunCreate, RunStatus
@@ -229,6 +231,12 @@ class Orchestrator:
         profile = run_profiler(df, spec, self.ctx, test=test, max_rows=self.preset.get("sample_rows"),
                                max_memory_mb=self.preset.get("max_memory_mb"))
         store.write_json(self.dir / "profile.json", profile.model_dump(mode="json"))
+        llm_view = profile_for_llm(profile)
+        store.write_json(self.dir / "profile_llm.json", llm_view)
+        write_schema(self.dir / "schema.py", df, profile, test=test, run_id=self.run.id)
+        self._step("Wrote profile.json, profile_llm.json and schema.py",
+                   {"llm_view_tokens": llm_view["token_estimate"],
+                    "llm_view_columns": len(llm_view["columns"]["rows"])})
         summary = {"cv_strategy": profile.cv_strategy.model_dump(), "drop": profile.drop,
                    "scope": profile.scope.model_dump() if profile.scope else None,
                    "n_classes": profile.target.n_classes, "imbalance_ratio": profile.target.imbalance_ratio}
