@@ -7,6 +7,7 @@ This package contains an artificially generated tabular dataset designed to refl
 | What | Where |
 | --- | --- |
 | Workflow plan (live Excalidraw, editable by everyone with the link) | [Open in Excalidraw](https://excalidraw.com/#room=5591f753b73e8e5b6912,R2BUJPkTOLGupI40SXoqqw) |
+| Pipeline (CRISP-DM × agents, working doc) | [docs/pipeline.md](./docs/pipeline.md) |
 | Workflow plan (file snapshot) | [docs/workflow_plan.excalidraw](./docs/workflow_plan.excalidraw) |
 | Task exploration presentation | [docs/presentations/01_task_exploration.html](./docs/presentations/01_task_exploration.html) |
 | Data overview | [reports/data/data_overview.md](./reports/data/data_overview.md) |
