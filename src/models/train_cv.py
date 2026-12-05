@@ -1,4 +1,8 @@
-"""LightGBM training on fixed folds (Phase 4). One function, seeded, CPU-only."""
+"""Model training on fixed folds (Phase 4). One function, seeded, CPU-only.
+
+LightGBM on the ``tree`` variant is the default. Pass ``estimator`` + ``variant`` to train any
+sklearn classifier (e.g. LogisticRegression on ``linear``) through the same CV loop.
+"""
 
 from __future__ import annotations
 
@@ -9,10 +13,11 @@ from typing import Any
 import lightgbm as lgb
 import numpy as np
 import pandas as pd
+from sklearn.base import ClassifierMixin, clone
 from sklearn.pipeline import Pipeline
 
 from src.evaluation.score import score
-from src.features.transforms import TabularFeatures
+from src.features.variants import make_preprocessor
 
 DEFAULT_PARAMS: dict[str, Any] = {
     "n_estimators": 400,
@@ -38,15 +43,26 @@ class CVResult:
     fold_macro_f1: list[float]
     seconds: float
     feature_options: dict[str, Any] = field(default_factory=dict)
+    variant: str = "tree"
 
 
-def build_model(params: dict[str, Any], features: dict[str, Any], seed: int = 42) -> Pipeline:
-    clf = lgb.LGBMClassifier(**{**DEFAULT_PARAMS, **params}, random_state=seed, n_jobs=-1, verbose=-1)
-    return Pipeline([("features", TabularFeatures(**features)), ("model", clf)])
+def build_pipeline(estimator: ClassifierMixin, features: dict[str, Any], variant: str = "tree",
+                   seed: int = 42) -> Pipeline:
+    """Unfitted preprocessing variant + a fresh clone of ``estimator``."""
+    return Pipeline([("features", make_preprocessor(variant, features, seed)), ("model", clone(estimator))])
+
+
+def build_model(params: dict[str, Any], features: dict[str, Any], seed: int = 42,
+                variant: str = "tree", estimator: ClassifierMixin | None = None) -> Pipeline:
+    """LightGBM with ``params`` unless an ``estimator`` is given (then ``params`` is ignored)."""
+    if estimator is None:
+        estimator = lgb.LGBMClassifier(**{**DEFAULT_PARAMS, **params}, random_state=seed, n_jobs=-1, verbose=-1)
+    return build_pipeline(estimator, features, variant, seed)
 
 
 def train_cv(X: pd.DataFrame, y: pd.Series, folds: np.ndarray, params: dict[str, Any],
-             features: dict[str, Any], seed: int = 42) -> CVResult:
+             features: dict[str, Any], seed: int = 42, variant: str = "tree",
+             estimator: ClassifierMixin | None = None) -> CVResult:
     t0 = time.perf_counter()
     y = y.astype(str).reset_index(drop=True)
     X = X.reset_index(drop=True)
@@ -55,7 +71,7 @@ def train_cv(X: pd.DataFrame, y: pd.Series, folds: np.ndarray, params: dict[str,
     fold_f1 = []
     for k in sorted(set(folds)):
         tr, va = folds != k, folds == k
-        model = build_model(params, features, seed).fit(X[tr], y[tr])
+        model = build_model(params, features, seed, variant, estimator).fit(X[tr], y[tr])
         cols = [classes.index(c) for c in model.classes_]
         proba[np.ix_(va, cols)] = model.predict_proba(X[va])
         fold_pred = np.array(classes)[proba[va].argmax(1)]
@@ -66,9 +82,10 @@ def train_cv(X: pd.DataFrame, y: pd.Series, folds: np.ndarray, params: dict[str,
         params=params, oof_proba=proba, oof_pred=pred, classes=classes,
         metrics=result["metrics"], per_class=result["per_class"],
         fold_macro_f1=fold_f1, seconds=round(time.perf_counter() - t0, 1), feature_options=features,
+        variant=variant,
     )
 
 
 def fit_full(X: pd.DataFrame, y: pd.Series, params: dict[str, Any], features: dict[str, Any],
-             seed: int = 42) -> Pipeline:
-    return build_model(params, features, seed).fit(X, y.astype(str))
+             seed: int = 42, variant: str = "tree", estimator: ClassifierMixin | None = None) -> Pipeline:
+    return build_model(params, features, seed, variant, estimator).fit(X, y.astype(str))
