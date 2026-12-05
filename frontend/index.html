@@ -9,26 +9,26 @@
   <script type="module" src="js/app.js"></script>
 </head>
 <body>
-  <a class="skip-link" href="#main">Skip to content</a>
+  <a class="skip-link" href="#main" data-i18n="shell.skip">Skip to content</a>
 
   <header class="app-header">
     <h1><a href="#/">AutoML Studio</a></h1>
-    <nav aria-label="Main">
-      <a href="#/new" class="button">New training</a>
-      <button type="button" id="theme-toggle" class="ghost" aria-pressed="false">Dark mode</button>
+    <nav aria-label="Main" data-i18n-aria="shell.nav_aria">
+      <a href="#/new" class="button" data-i18n="shell.new">New training</a>
+      <button type="button" id="theme-toggle" class="ghost" aria-pressed="false" data-i18n="shell.dark">Dark mode</button>
     </nav>
   </header>
 
   <div class="layout">
     <aside class="sidebar" aria-labelledby="runs-heading">
       <div class="sidebar-head">
-        <h2 id="runs-heading">Runs</h2>
-        <button type="button" id="refresh-runs" class="ghost" aria-label="Refresh run list">Refresh</button>
+        <h2 id="runs-heading" data-i18n="shell.runs">Runs</h2>
+        <button type="button" id="refresh-runs" class="ghost" aria-label="Refresh run list" data-i18n-aria="shell.refresh_aria" data-i18n="shell.refresh">Refresh</button>
       </div>
       <ul id="run-list" class="run-list"></ul>
       <details class="agent-settings">
-        <summary id="agents-heading">Language model setup</summary>
-        <p class="small muted" id="agents-hint">Which steps can use a language model on this server.</p>
+        <summary id="agents-heading" data-i18n="shell.agents">Language model setup</summary>
+        <p class="small muted" id="agents-hint" data-i18n="shell.agents_hint">Which steps can use a language model on this server.</p>
         <ul id="agent-list" class="agent-list" aria-labelledby="agents-heading" aria-describedby="agents-hint"></ul>
       </details>
     </aside>
