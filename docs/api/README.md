@@ -71,6 +71,7 @@ G4 (beats baseline) is a *soft* gate: a failed G4 is shown but the run still dep
 |---|---|---|
 | `phase_started` | entering a CRISP-DM phase | — |
 | `step` | agent/tool progress | `agent`, `llm` (`fallback` or model name) |
+| `decision` | an agent made a choice | `AgentDecision`: `agent`, `title`, `decision`, `rationale[]`, `alternatives[]{option, why_not}`, `inputs`, `source` (`rules` / `llm` / `metrics`), `llm[]{model, system, user, response, tokens}` |
 | `gate_pending` | waiting for user (G1/G2) | `gate`, `task_spec` or `cv_strategy` summary |
 | `gate_passed` / `gate_failed` | gate decided | `gate`, `hard` |
 | `experiment_logged` | one CV experiment done | full `Experiment` |
@@ -80,6 +81,13 @@ G4 (beats baseline) is a *soft* gate: a failed G4 is shown but the run still dep
 The stream **closes** when the run completes, fails or pauses at a gate. After approving,
 reconnect (`EventSource` does this automatically and sends `Last-Event-ID`; you can also pass
 `?after=<id>`). `GET /runs/{id}/events/log` returns the same events as plain JSON.
+
+## Agent reasoning
+
+Every agent reports its choices as `decision` events (schema `AgentDecision` in
+`src/schemas/run.py`). Filter `GET /runs/{id}/events/log` by `type == "decision"` to rebuild
+the reasoning trail. LLM prompts and responses are clipped at 4,000 characters each. They
+contain column names and profile statistics, never raw data rows.
 
 ## LLM providers
 

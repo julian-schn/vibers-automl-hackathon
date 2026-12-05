@@ -1302,6 +1302,7 @@
             "enum": [
               "phase_started",
               "step",
+              "decision",
               "gate_pending",
               "gate_passed",
               "gate_failed",
