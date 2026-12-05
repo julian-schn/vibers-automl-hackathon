@@ -53,7 +53,7 @@ def test_end_to_end_with_gates(tiny_df, outputs):
     assert types.count("gate_pending") == 2 and types[-1] == "run_completed"
     decisions = [e["data"] for e in client.get(f"/runs/{rid}/events/log").json() if e["type"] == "decision"]
     agents = {d["agent"] for d in decisions}
-    assert {"business", "profiler", "feature", "experimenter", "validator", "orchestrator"} <= agents
+    assert {"requirements", "profiler", "feature", "experimenter", "validator", "orchestrator"} <= agents
     assert all(d["decision"] and d["rationale"] for d in decisions)
     assert client.get(f"/runs/{rid}/experiments").json()
     assert client.get(f"/runs/{rid}/evaluation").json()["confusion_matrix"]

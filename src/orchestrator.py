@@ -16,12 +16,12 @@ import pandas as pd
 
 from src import store
 from src.agents.base import AgentContext
-from src.agents.business import propose_task_spec
+from src.agents.requirements import propose_task_spec, read_docs
 from src.agents.experimenter import run_experiments
 from src.agents.feature import plan_features
 from src.agents.profiler import run_profiler
 from src.agents.validator import baseline_cv, validate, validate_submission
-from src.config import get_settings
+from src.config import ROOT, get_settings
 from src.llm.client import TokenMeter
 from src.evaluation.score import confusion
 from src.models.train_cv import fit_full, train_cv
@@ -33,6 +33,8 @@ from src.schemas.run import Gate, GateStatus, Phase, Run, RunCreate, RunStatus
 from src.schemas.task_spec import TaskSpec
 
 log = logging.getLogger(__name__)
+
+DEFAULT_DOCS = ["README.md", "docs/problem_brief.md", "docs/data_dictionary.md"]
 
 GATES = [
     ("G1", "task_spec confirmed", True, Phase.bu),
@@ -54,6 +56,8 @@ def create_run(req: RunCreate) -> Run:
         created_at=store.now(), updated_at=store.now(),
     )
     store.save_run(run)
+    docs = req.docs if req.docs is not None else read_docs([ROOT / p for p in DEFAULT_DOCS])
+    store.write_json(store.run_dir(run.id) / "docs.json", docs)
     return run
 
 
@@ -198,15 +202,21 @@ class Orchestrator:
         if spec_path.exists() and (self.dir / "task_spec.user_edited").exists():
             spec = TaskSpec.model_validate(store.read_yaml(spec_path))  # user edited via PUT
         else:
-            head = store.load_dataset(self.run.dataset_id)
-            spec = propose_task_spec(self.run.prompt, list(head.columns), head.nunique().to_dict(), len(head),
-                                     self.ctx, preset=self.run.budget_preset)
+            columns = list(store.load_dataset(self.run.dataset_id, nrows=0).columns)  # header only for the LLM
+            df = store.load_dataset(self.run.dataset_id)  # local rules only (ID detection), never sent
+            docs_path = self.dir / "docs.json"
+            docs = store.read_json(docs_path) if docs_path.exists() else {}
+            spec = propose_task_spec(self.run.prompt, columns, df.nunique().to_dict(), len(df),
+                                     self.ctx, preset=self.run.budget_preset, docs=docs)
             spec.budget.max_minutes = float(self.preset.get("max_minutes", spec.budget.max_minutes))
             spec.budget.max_tokens = int(self.preset.get("max_tokens", spec.budget.max_tokens))
             store.write_yaml(spec_path, spec.model_dump(mode="json"))
         self._apply_budget()
         if spec.task_type != "classification":
             raise NotImplementedError("only classification is implemented in this scaffold")
+        missing = _g1_missing(spec, list(store.load_dataset(self.run.dataset_id, nrows=0).columns))
+        if missing:
+            self._gate("G1", False, f"task_spec incomplete: {', '.join(missing)}")
         return "pause" if self._await("G1", {"task_spec": spec.model_dump(mode="json")}) else None
 
     def data_understanding(self):
@@ -391,6 +401,22 @@ class Orchestrator:
 
 def _gate(run: Run, gate_id: str) -> Gate:
     return next(g for g in run.gates if g.id == gate_id)
+
+
+def _g1_missing(spec: TaskSpec, columns: list[str]) -> list[str]:
+    """G1: task_spec complete and schema-valid (target, metric, output, budget, candidates)."""
+    missing = []
+    if spec.target not in columns:
+        missing.append(f"target '{spec.target}' not a column")
+    if not spec.metric.primary:
+        missing.append("primary metric")
+    if not spec.output.columns or spec.target not in spec.output.columns:
+        missing.append("output columns")
+    if spec.budget.max_minutes <= 0 or spec.budget.max_tokens < 0:
+        missing.append("budget")
+    if not spec.candidate_models:
+        missing.append("candidate models")
+    return missing
 
 
 def _labelled(df: pd.DataFrame, target: str) -> pd.DataFrame:

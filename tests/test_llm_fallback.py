@@ -1,5 +1,5 @@
 from src.agents.base import AgentContext
-from src.agents.business import propose_task_spec
+from src.agents.requirements import propose_task_spec
 from src.agents.translator import explain
 from src.llm.registry import describe_agents, get_llm
 
@@ -9,7 +9,7 @@ def test_no_key_means_fallback(outputs):
     assert all(a["mode"] == "fallback" for a in describe_agents())
 
 
-def test_business_rules_find_target_and_id(tiny_df, outputs):
+def test_requirements_rules_find_target_and_id(tiny_df, outputs):
     events = []
     ctx = AgentContext(emit=lambda m, d: events.append(d))
     spec = propose_task_spec("we need to predict the label", list(tiny_df.columns),
@@ -44,7 +44,7 @@ def test_decision_attaches_llm_exchange(tiny_df, outputs, monkeypatch):
     ctx = AgentContext(on_decision=decisions.append)
     spec = propose_task_spec("predict it", list(tiny_df.columns), tiny_df.nunique().to_dict(), len(tiny_df), ctx)
     assert spec.source == "llm"
-    d = decisions[-1]
-    assert d.agent == "business" and d.source == "llm"
+    d = next(x for x in decisions if x.title.startswith("Derive task spec"))
+    assert d.agent == "requirements" and d.source == "llm"
     assert d.llm[0].model == "fake-model" and d.llm[0].tokens == 42
     assert any("LLM reviewed" in r for r in d.rationale)
