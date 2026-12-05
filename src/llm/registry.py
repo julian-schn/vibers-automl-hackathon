@@ -8,7 +8,8 @@ from typing import Any
 from src.config import get_settings, load_yaml
 from src.llm.client import OpenAICompatClient
 
-AGENTS = ["business", "profiler", "feature", "experimenter", "validator", "translator"]
+# no "profiler": Phase 2 is a script without LLM (docs/pipeline.md)
+AGENTS = ["business", "feature", "experimenter", "validator", "translator"]
 
 
 def _merged() -> dict[str, Any]:

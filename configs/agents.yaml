@@ -21,7 +21,6 @@ defaults:
 
 agents:
   business: {}            # prompt + column names -> task_spec
-  profiler: {}            # profile stats -> hypotheses
   feature: {enabled: false}
   experimenter: {enabled: false}
   validator: {enabled: false}
