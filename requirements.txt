@@ -5,6 +5,7 @@ sse-starlette==3.7.1
 python-multipart==0.0.34
 pydantic==2.14.4
 pydantic-settings==2.16.4
+python-dotenv==1.2.4
 pyyaml==6.0.4
 openai==3.65.0
 numpy==2.5.5
