@@ -25,3 +25,5 @@ class CVReport(BaseModel):
     confusion_matrix: list[list[int]] = Field(description="rows = true, cols = predicted, order = labels")
     baseline: dict[str, float] = Field(default_factory=dict)
     checks: dict[str, bool] = Field(default_factory=dict)
+    robustness: dict[str, Any] | None = Field(
+        None, description="best config re-scored on grouped folds: {group_column, n_splits, metrics}")

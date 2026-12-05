@@ -37,6 +37,8 @@ class Quality(BaseModel):
 class CVStrategy(BaseModel):
     kind: Literal["stratified", "stratified_group"] = "stratified"
     group_column: str | None = None
+    robustness_group_column: str | None = Field(
+        None, description="likely grouping key; grouped CV on it is reported next to the main score")
     n_splits: int = 5
     reason: str = ""
 

@@ -50,6 +50,11 @@ Generate a typed client, e.g. `npx openapi-typescript docs/api/openapi.json -o s
                              POST /models/{model_id}/predict/batch  (CSV in, CSV out)
 ```
 
+Validation split (AGENTS.md section 4): stratified k-fold by default. A grouping key the profiler
+only *guesses* (`profile.cv_strategy.robustness_group_column`) is not used for the main score;
+the `full` preset re-scores the best config on folds grouped by it and returns that as
+`evaluation.robustness`. A `group_column` set in the task spec at G1 makes the main split grouped.
+
 `budget_preset: "quick"` (default) finishes in ~45 s on the full train set — use it while developing.
 `"full"` is the submission-quality run.
 

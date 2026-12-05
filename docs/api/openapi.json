@@ -1067,6 +1067,19 @@
             },
             "type": "object",
             "title": "Checks"
+          },
+          "robustness": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Robustness",
+            "description": "best config re-scored on grouped folds: {group_column, n_splits, metrics}"
           }
         },
         "type": "object",
@@ -1099,6 +1112,18 @@
               }
             ],
             "title": "Group Column"
+          },
+          "robustness_group_column": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Robustness Group Column",
+            "description": "likely grouping key; grouped CV on it is reported next to the main score"
           },
           "n_splits": {
             "type": "integer",
@@ -1830,6 +1855,12 @@
               }
             ],
             "title": "Drift Auc"
+          },
+          "missing_target": {
+            "type": "integer",
+            "title": "Missing Target",
+            "description": "rows without a label; excluded from training",
+            "default": 0
           }
         },
         "type": "object",

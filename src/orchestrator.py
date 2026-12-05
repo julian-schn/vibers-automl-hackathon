@@ -24,10 +24,10 @@ from src.agents.profiler import run_profiler
 from src.agents.validator import baseline_cv, validate, validate_submission
 from src.config import get_settings
 from src.evaluation.score import confusion
-from src.models.train_cv import fit_full
+from src.models.train_cv import fit_full, train_cv
 from src.pipeline.folds import make_folds
 from src.schemas.experiment import CVReport
-from src.schemas.profile import Profile
+from src.schemas.profile import CVStrategy, Profile
 from src.schemas.run import Gate, GateStatus, Phase, Run, RunCreate, RunStatus
 from src.schemas.task_spec import TaskSpec
 
@@ -215,6 +215,7 @@ class Orchestrator:
         report = CVReport(
             metrics=best.metrics, per_class=best.per_class, labels=best.classes,
             confusion_matrix=confusion(y, best.oof_pred, best.classes), baseline=base,
+            robustness=self._robustness(df, X, y, best),
         )
         store.write_json(self.dir / "cv_report.json", report.model_dump())
         self.run.best_metrics = {k: v for k, v in best.metrics.items() if k != "rows_evaluated"}
@@ -226,6 +227,27 @@ class Orchestrator:
         # soft gate: a quick run that loses to the baseline still deploys, but is flagged
         self._gate("G4", best.metrics["macro_f1"] > base["macro_f1"],
                    f"macro_f1 {best.metrics['macro_f1']:.4f} vs baseline {base['macro_f1']:.4f}", hard=False)
+
+    def _robustness(self, df, X, y, best) -> dict[str, Any] | None:
+        """Re-score the best config on folds grouped by the detected grouping key (AGENTS.md 4)."""
+        group = self.profile().cv_strategy.robustness_group_column
+        if not group or not self.preset.get("robustness_check") or group not in df.columns:
+            return None
+        self._step(f"robustness check: best config on folds grouped by {group}", {"group_column": group})
+        g_folds = make_folds(y, CVStrategy(kind="stratified_group", group_column=group), df[group],
+                             self.preset["n_splits"], self.settings.seed)
+        res = train_cv(X, y, g_folds, best.params, best.feature_options, seed=self.settings.seed)
+        main, robust = best.metrics["macro_f1"], res.metrics["macro_f1"]
+        missing = sorted(set(best.classes) - set(res.oof_pred))
+        self.ctx.decide(
+            "orchestrator", "Robustness check on grouped folds", f"Macro-F1 {robust:.4f} (main split {main:.4f})",
+            rationale=[f"same config re-scored with StratifiedGroupKFold on '{group}', {self.preset['n_splits']} folds",
+                       f"drop of {main - robust:.4f}: how much the score relies on groups seen in training",
+                       f"classes never predicted when grouped: {', '.join(missing)}" if missing
+                       else "every class is still predicted"],
+            source="metrics")
+        return {"group_column": group, "n_splits": self.preset["n_splits"],
+                "metrics": {k: v for k, v in res.metrics.items() if k != "rows_evaluated"}}
 
     def evaluation(self):
         self._enter(Phase.eval)
