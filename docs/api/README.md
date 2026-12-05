@@ -96,7 +96,16 @@ top 3 input columns.
 `configs/agents.yaml` sets base URL, model and key env var **per agent**; any OpenAI-compatible
 endpoint works (OpenAI, OpenRouter, Anthropic compat layer, Ollama, vLLM).
 Machine-specific settings go in `configs/agents.local.yaml` (gitignored, same shape, merged
-over `agents.yaml`). Example for a local Ollama model:
+over `agents.yaml`). Start from the templates:
+
+```bash
+cp configs/agents.local.example.yaml configs/agents.local.yaml   # models per agent
+cp .env.example .env                                             # API keys (gitignored)
+```
+
+Keys are read from real environment variables first, then from `.env`. The yaml only names
+the variable (`api_key_env`), so no key ends up in a config file. Restart the server after
+changing either file. Minimal example for a local Ollama model:
 
 ```yaml
 defaults:

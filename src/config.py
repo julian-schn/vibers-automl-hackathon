@@ -5,9 +5,13 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from dotenv import load_dotenv
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parent.parent
+
+# Provider keys (OPENROUTER_API_KEY, ...) may live in a gitignored .env; real env vars win.
+load_dotenv(ROOT / ".env", override=False)
 
 
 class Settings(BaseSettings):
