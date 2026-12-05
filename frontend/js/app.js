@@ -406,10 +406,11 @@ class RunView {
       h("dl", { class: "grid-2" },
         h("div", {}, h("dt", { class: "muted small" }, "Cross-validation"),
           h("dd", {}, `${cv.kind}${cv.group_column ? ` on ${cv.group_column}` : ""}, ${cv.n_splits} folds`),
+          cv.robustness_group_column ? h("dd", { class: "small" }, `Robustness check: grouped by ${cv.robustness_group_column} (full preset)`) : null,
           h("dd", { class: "small muted" }, cv.reason)),
         h("div", {}, h("dt", { class: "muted small" }, "Columns dropped"),
           h("dd", {}, profile.drop.length ? profile.drop.join(", ") : "none"))),
-      h("p", { class: "small muted" }, "To use a different group column, start a new run and set it at checkpoint G1."),
+      h("p", { class: "small muted" }, "To make a grouping key the main split, start a new run and set the group column at checkpoint G1."),
       this.decisionControls("G2"));
   }
 
@@ -508,8 +509,15 @@ class RunView {
       tableRows: per.map(([label, v]) => ({ label, ...v })),
     });
     const checks = Object.entries(evaluation.checks || {});
+    const rob = evaluation.robustness;
+    const robNote = rob ? h("p", { class: "small" },
+      h("strong", {}, "Robustness check: "),
+      `Macro-F1 ${fmt.num(rob.metrics.macro_f1, 3)} on folds grouped by ${rob.group_column} `,
+      `(main split ${fmt.num(m.macro_f1, 3)}, drop ${fmt.num(m.macro_f1 - rob.metrics.macro_f1, 3)}). `,
+      h("span", { class: "muted" }, "Shows how much the score relies on groups that also appear in training.")) : null;
     this.el.evaluation.append(card("Evaluation (out-of-fold)",
       h("div", { class: "tiles" }, tiles),
+      robNote,
       checks.length ? h("ul", { class: "gates", "aria-label": "Validator checks" },
         checks.map(([k, ok]) => h("li", {}, badge(ok ? "good" : "bad", ok ? "✓" : "✕", k.replaceAll("_", " "))))) : null,
       h("div", { class: "stack" },
