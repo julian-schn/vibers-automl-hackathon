@@ -4,7 +4,7 @@ import { api } from "./api.js";
 import { barChart, confusionHeatmap } from "./charts.js";
 import { comparisonBars, detailTable, metric, modelName, plainResults, previewTable, referenceExperiment, scoredModels, seconds } from "./dashboard.js";
 import { clear, downloadBlob, fmt, h, table, toast } from "./dom.js";
-import { t, translateStatic } from "./i18n.js";
+import { getLang, onLangChange, setLang, t, translateStatic } from "./i18n.js";
 import { exportJson, exportXml } from "./sessionlog.js";
 
 const PHASES = [
@@ -962,7 +962,18 @@ function initTheme() {
   });
 }
 
-translateStatic();
+// ---------- language ----------
+function initLang() {
+  const buttons = document.querySelectorAll(".lang-toggle [data-lang]");
+  const sync = () => buttons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.lang === getLang())));
+  buttons.forEach((b) => b.addEventListener("click", () => setLang(b.dataset.lang)));
+  translateStatic();
+  sync();
+  // re-render everything built from JS; the run view refetches its (language-specific) summary
+  onLangChange(() => { sync(); renderAgents(); route(); });
+}
+
+initLang();
 initTheme();
 document.getElementById("refresh-runs").addEventListener("click", () => renderSidebar(current?.id));
 window.addEventListener("hashchange", route);
