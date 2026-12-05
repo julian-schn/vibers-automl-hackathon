@@ -70,8 +70,34 @@ class Run(BaseModel):
     updated_at: datetime
 
 
+class Alternative(BaseModel):
+    option: str
+    why_not: str
+
+
+class LLMExchange(BaseModel):
+    model: str
+    system: str
+    user: str
+    response: str
+    tokens: int | None = None
+
+
+class AgentDecision(BaseModel):
+    """What an agent saw, chose and why. Sent as Event.data for type "decision"."""
+
+    agent: str
+    title: str
+    decision: str
+    rationale: list[str] = Field(default_factory=list)
+    inputs: dict[str, Any] = Field(default_factory=dict)
+    alternatives: list[Alternative] = Field(default_factory=list)
+    source: Literal["rules", "llm", "metrics"] = "rules"
+    llm: list[LLMExchange] = Field(default_factory=list)
+
+
 EventType = Literal[
-    "phase_started", "step", "gate_pending", "gate_passed", "gate_failed",
+    "phase_started", "step", "decision", "gate_pending", "gate_passed", "gate_failed",
     "experiment_logged", "run_completed", "error",
 ]
 

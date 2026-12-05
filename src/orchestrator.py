@@ -83,7 +83,7 @@ class Orchestrator:
         self.dir = store.run_dir(run_id)
         self.settings = get_settings()
         self.preset = self.settings.preset(self.run.budget_preset)
-        self.ctx = AgentContext(emit=self._step, seed=self.settings.seed)
+        self.ctx = AgentContext(emit=self._step, on_decision=self._decision, seed=self.settings.seed)
 
     # ---------- plumbing ----------
     def _emit(self, type_: str, message: str, data: dict[str, Any] | None = None) -> None:
@@ -91,6 +91,9 @@ class Orchestrator:
 
     def _step(self, message: str, data: dict) -> None:
         self._emit("step", message, data)
+
+    def _decision(self, d) -> None:
+        self._emit("decision", f"{d.agent}: {d.title} → {d.decision}", d.model_dump())
 
     def _enter(self, phase: Phase) -> None:
         self.run.phase = phase
@@ -215,6 +218,11 @@ class Orchestrator:
         )
         store.write_json(self.dir / "cv_report.json", report.model_dump())
         self.run.best_metrics = {k: v for k, v in best.metrics.items() if k != "rows_evaluated"}
+        ok = best.metrics["macro_f1"] > base["macro_f1"]
+        self.ctx.decide("orchestrator", "Gate G4: compare against baseline", "pass" if ok else "fail (soft, run continues)",
+                        rationale=[f"best Macro-F1 {best.metrics['macro_f1']:.4f} vs DecisionTree {base['macro_f1']:.4f}, same folds",
+                                   "G4 is soft: a quick run that loses still deploys so the UI has a model, but stays flagged"],
+                        source="metrics")
         # soft gate: a quick run that loses to the baseline still deploys, but is flagged
         self._gate("G4", best.metrics["macro_f1"] > base["macro_f1"],
                    f"macro_f1 {best.metrics['macro_f1']:.4f} vs baseline {base['macro_f1']:.4f}", hard=False)
@@ -258,6 +266,11 @@ class Orchestrator:
         store.write_json(mdir / "meta.json", meta)
         self.run.model_id = model_id
         self._step("model saved", {"model_id": model_id})
+        self.ctx.decide("orchestrator", "Deploy the final model", f"refit best config on {len(df):,} rows",
+                        rationale=[f"best config: {best_cfg['params']}",
+                                   "refit on all training rows of this run (CV models are discarded)",
+                                   f"most influential inputs: {', '.join(meta['drivers'])}"],
+                        inputs={"model_id": model_id, "fit_seconds": meta["fit_seconds"]}, source="metrics")
 
         if self.run.test_dataset_id:
             test = store.load_dataset(self.run.test_dataset_id)

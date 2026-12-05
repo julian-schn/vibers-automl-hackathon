@@ -46,6 +46,15 @@ def validate(best: CVResult, baseline: dict[str, float], target: str, feature_co
         "all_classes_predicted": len(set(best.oof_pred)) == len(best.classes),
     }
     ctx.emit("validator checks", checks)
+    explain = {
+        "target_not_in_features": f"'{target}' is not among the {len(feature_columns)} model inputs",
+        "transforms_fit_in_fold": "transforms live inside the sklearn Pipeline, so they are fit per training fold",
+        "beats_baseline_macro_f1": f"Macro-F1 {best.metrics['macro_f1']:.4f} vs DecisionTree {baseline['macro_f1']:.4f} on the same folds",
+        "all_classes_predicted": f"{len(set(best.oof_pred))} of {len(best.classes)} classes appear in out-of-fold predictions",
+    }
+    failed = [k for k, ok in checks.items() if not ok]
+    ctx.decide("validator", "Independent checks", "all green" if not failed else f"{len(failed)} failed: {', '.join(failed)}",
+               rationale=[f"{'✓' if checks[k] else '✕'} {v}" for k, v in explain.items()], source="metrics")
     return checks
 
 

@@ -32,4 +32,46 @@ def run_profiler(df: pd.DataFrame, spec: TaskSpec, ctx: AgentContext) -> Profile
 
     if (h := try_llm("profiler", ctx, ask)) is not None:
         profile.hypotheses = profile.hypotheses + h.hypotheses[:5]
+    _explain(profile, ctx)
     return profile
+
+
+def _explain(p: Profile, ctx: AgentContext) -> None:
+    by_name = {c.name: c for c in p.columns}
+    reasons = []
+    for c in p.drop:
+        col = by_name.get(c)
+        if c in p.quality.near_constant and col:
+            reasons.append(f"{c}: near-constant, top value covers {col.top_value_ratio:.2%} of rows")
+        elif any(c in g[1:] for g in p.quality.duplicate_columns):
+            twin = next(g[0] for g in p.quality.duplicate_columns if c in g[1:])
+            reasons.append(f"{c}: identical to '{twin}'")
+        elif col and col.type == "id":
+            reasons.append(f"{c}: every value unique, behaves like an identifier")
+    ctx.decide("profiler", "Drop uninformative columns",
+               f"drop {len(p.drop)} of {len(p.columns)} columns" if p.drop else "keep all columns",
+               rationale=reasons or ["no near-constant, duplicate or id-like columns found"],
+               inputs={"n_rows": p.n_rows, "n_cols": p.n_cols})
+
+    cv = p.cv_strategy
+    alts = [("stratified (no groups)",
+             f"rows sharing '{cv.group_column}' would land in train and validation, inflating scores")] \
+        if cv.kind == "stratified_group" else [("stratified_group", "no column looks like a grouping key")]
+    ctx.decide("profiler", "Choose cross-validation strategy",
+               f"{cv.kind}{f' on {cv.group_column}' if cv.group_column else ''}, {cv.n_splits} folds",
+               rationale=[cv.reason], alternatives=alts)
+
+    t = p.target
+    ctx.decide("profiler", "Recommend the metric",
+               t.metric_reco,
+               rationale=[f"{t.n_classes} classes, largest/smallest class = {t.imbalance_ratio:,.0f}×",
+                          "macro averaging weights every class equally, so rare classes count"
+                          if t.metric_reco == "macro_f1" else "classes are roughly balanced"],
+               alternatives=[("accuracy", f"the majority class alone reaches {max(t.distribution.values()):.1%}")]
+               if t.metric_reco == "macro_f1" else [])
+
+    leak = p.quality.leakage_suspects
+    ctx.decide("profiler", "Check for target leakage",
+               f"{len(leak)} suspect column(s)" if leak else "no leakage suspects",
+               rationale=[f"flags columns whose mutual information with the target exceeds 90% of the maximum"]
+               + ([f"suspect: {c}" for c in leak]) + [f"top signal: {', '.join(p.signal_ranking[:5])}"])

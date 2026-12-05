@@ -39,6 +39,7 @@ class OpenAICompatClient:
         self.base_url = base_url
         self.temperature = temperature
         self.max_tokens = max_tokens
+        self.transcript: list[dict] = []  # every exchange, for the run's decision log
         self._client = OpenAI(base_url=base_url, api_key=api_key or "not-needed", timeout=timeout_s, max_retries=1)
 
     def chat(self, system: str, user: str, meter: TokenMeter | None = None, json_mode: bool = False) -> str:
@@ -50,7 +51,10 @@ class OpenAICompatClient:
         )
         if meter is not None and resp.usage:
             meter.add(self.agent, resp.usage.total_tokens)
-        return resp.choices[0].message.content or ""
+        text = resp.choices[0].message.content or ""
+        self.transcript.append({"model": self.model, "system": _clip(system), "user": _clip(user),
+                                "response": _clip(text), "tokens": resp.usage.total_tokens if resp.usage else None})
+        return text
 
     def chat_json(self, system: str, user: str, schema: type[T], meter: TokenMeter | None = None) -> T:
         """Ask for JSON matching ``schema``; one repair attempt on validation failure."""
@@ -66,6 +70,10 @@ class OpenAICompatClient:
                 text = self.chat(sys_prompt, f"{user}\n\nYour previous reply was invalid:\n{e}\nReturn corrected JSON.",
                                  meter, json_mode=True)
         raise AssertionError("unreachable")
+
+
+def _clip(text: str, n: int = 4000) -> str:
+    return text if len(text) <= n else f"{text[:n]}… [{len(text) - n} chars truncated]"
 
 
 def _strip_fences(text: str) -> str:

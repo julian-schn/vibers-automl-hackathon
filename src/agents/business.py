@@ -30,12 +30,27 @@ class _LLMSpec(BaseModel):
     open_questions: list[str] = []
 
 
-def _rules(prompt: str, columns: list[str], nunique: dict[str, int], n_rows: int) -> TaskSpec:
+def _rules(prompt: str, columns: list[str], nunique: dict[str, int], n_rows: int,
+           why: list[str] | None = None, alts: list[tuple[str, str]] | None = None) -> TaskSpec:
+    why = why if why is not None else []
+    alts = alts if alts is not None else []
     id_col = next((c for c in columns if ID_RE.search(c) and nunique.get(c, 0) == n_rows), None)
+    why.append(f"ID column: '{id_col}' (name looks like an id and all {n_rows:,} values are unique)"
+               if id_col else "ID column: none found (no id-like name with all-unique values)")
     mentioned = [c for c in columns if c != id_col and re.search(rf"\b{re.escape(c)}\b", prompt, re.I)]
     target = mentioned[0] if mentioned else next(c for c in reversed(columns) if c != id_col)
+    if mentioned:
+        why.append(f"Target: '{target}' is the first column named in the use-case text")
+        alts += [(c, "also mentioned in the text, but later") for c in mentioned[1:]]
+    else:
+        why.append(f"Target: no column named in the text, so fell back to the last column '{target}'")
     n = nunique.get(target, 0)
-    task_type = "classification" if n <= max(50, n_rows // 1000) else "regression"
+    limit = max(50, n_rows // 1000)
+    task_type = "classification" if n <= limit else "regression"
+    why.append(f"Task type: {task_type}, because the target has {n} distinct values "
+               f"({'≤' if task_type == 'classification' else '>'} {limit})")
+    alts.append(("regression" if task_type == "classification" else "classification",
+                 f"{n} distinct target values {'is few enough for classes' if task_type == 'classification' else 'is too many for classes'}"))
     open_q = [] if mentioned else [f"Target column guessed as '{target}' (last column). Correct?"]
     output_cols = [c for c in (id_col, target) if c]
     return TaskSpec(task_type=task_type, target=target, id_column=id_col,
@@ -44,7 +59,10 @@ def _rules(prompt: str, columns: list[str], nunique: dict[str, int], n_rows: int
 
 def propose_task_spec(prompt: str, columns: list[str], nunique: dict[str, int], n_rows: int,
                       ctx: AgentContext, preset: str = "quick") -> TaskSpec:
-    spec = _rules(prompt, columns, nunique, n_rows)
+    why: list[str] = []
+    alts: list[tuple[str, str]] = []
+    spec = _rules(prompt, columns, nunique, n_rows, why, alts)
+    rules_spec = spec
 
     def ask(llm):
         user = f"Use case:\n{prompt}\n\nColumns:\n{', '.join(columns)}\n\nRule-based draft:\n{spec.model_dump_json()}"
@@ -61,4 +79,12 @@ def propose_task_spec(prompt: str, columns: list[str], nunique: dict[str, int], 
         })
         spec.output.columns = [c for c in (spec.id_column, spec.target) if c]
     spec.budget.preset = preset  # type: ignore[assignment]
+    if spec.source == "llm":
+        changed = [f"{k}: {getattr(rules_spec, k)!r} → {getattr(spec, k)!r}"
+                   for k in ("task_type", "target", "id_column", "group_column") if getattr(rules_spec, k) != getattr(spec, k)]
+        why.append("LLM reviewed the rule-based draft" + (f" and changed {'; '.join(changed)}" if changed else " and kept it"))
+    ctx.decide("business", "Derive task spec from the use case",
+               f"{spec.task_type} on '{spec.target}', primary metric {spec.metric.primary}",
+               rationale=why, inputs={"prompt": prompt, "n_columns": len(columns), "n_rows": n_rows},
+               alternatives=alts)
     return spec
