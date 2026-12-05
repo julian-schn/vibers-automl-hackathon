@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AutoML Runs</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="css/styles.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="app-header">
+    <h1><a href="#/">AutoML Runs</a></h1>
+    <nav aria-label="Main">
+      <a href="#/new" class="button">New run</a>
+      <button type="button" id="theme-toggle" class="ghost" aria-pressed="false">Dark mode</button>
+    </nav>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar" aria-labelledby="runs-heading">
+      <div class="sidebar-head">
+        <h2 id="runs-heading">Runs</h2>
+        <button type="button" id="refresh-runs" class="ghost" aria-label="Refresh run list">Refresh</button>
+      </div>
+      <ul id="run-list" class="run-list"></ul>
+      <h2 class="agents-heading" id="agents-heading">Agents</h2>
+      <p class="small muted" id="agents-hint">How each agent decides. “rule-based” = no LLM key set, deterministic fallback.
+        Configure providers in <code>configs/agents.yaml</code>.</p>
+      <ul id="agent-list" class="agent-list" aria-labelledby="agents-heading" aria-describedby="agents-hint"></ul>
+    </aside>
+
+    <main id="main" tabindex="-1">
+      <div id="view"></div>
+    </main>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <div id="tooltip" class="tooltip" hidden></div>
+</body>
+</html>

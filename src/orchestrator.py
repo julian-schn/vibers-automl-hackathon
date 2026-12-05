@@ -1,0 +1,338 @@
+"""Phase state machine (CRISP-DM). Pauses at human gates G1/G2; G3-G5 are checked automatically.
+
+Each call to ``advance(run_id)`` continues from the first phase whose gate has not passed,
+so a run can stop for approval and be resumed by a later job.
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+import time
+from typing import Any
+
+import joblib
+import numpy as np
+import pandas as pd
+
+from src import store
+from src.agents.base import AgentContext
+from src.agents.business import propose_task_spec
+from src.agents.experimenter import run_experiments
+from src.agents.feature import plan_features
+from src.agents.profiler import run_profiler
+from src.agents.validator import baseline_cv, validate, validate_submission
+from src.config import get_settings
+from src.evaluation.score import confusion
+from src.models.train_cv import fit_full
+from src.pipeline.folds import make_folds
+from src.schemas.experiment import CVReport
+from src.schemas.profile import Profile
+from src.schemas.run import Gate, GateStatus, Phase, Run, RunCreate, RunStatus
+from src.schemas.task_spec import TaskSpec
+
+log = logging.getLogger(__name__)
+
+GATES = [
+    ("G1", "task_spec confirmed", True, Phase.bu),
+    ("G2", "profile + CV strategy confirmed", True, Phase.du),
+    ("G3", "features built inside CV folds, target excluded", False, Phase.dp),
+    ("G4", "CV Macro-F1 beats baseline on same folds", False, Phase.mod),
+    ("G5", "validator checks green", False, Phase.eval),
+]
+
+
+def create_run(req: RunCreate) -> Run:
+    store.dataset_meta(req.dataset_id)  # raises if missing
+    if req.test_dataset_id:
+        store.dataset_meta(req.test_dataset_id)
+    run = Run(
+        id=store.new_id("run"), dataset_id=req.dataset_id, test_dataset_id=req.test_dataset_id,
+        prompt=req.prompt, budget_preset=req.budget_preset, auto_approve=req.auto_approve,
+        gates=[Gate(id=g, label=label, human=human) for g, label, human, _ in GATES],
+        created_at=store.now(), updated_at=store.now(),
+    )
+    store.save_run(run)
+    return run
+
+
+def decide_gate(run_id: str, gate_id: str, approved: bool, comment: str | None) -> Run:
+    run = store.load_run(run_id)
+    gate = _gate(run, gate_id)
+    if gate.status != GateStatus.awaiting_approval:
+        raise ValueError(f"{gate_id} is not awaiting approval (status={gate.status})")
+    if approved:
+        gate.status, gate.reason = GateStatus.passed, comment
+        store.append_event(run_id, type="gate_passed", phase=run.phase, message=f"{gate_id} approved",
+                           data={"gate": gate_id, "comment": comment})
+    else:
+        # rejected -> redo that phase (user may have edited task_spec via PUT first)
+        gate.status, gate.reason = GateStatus.pending, comment
+        if gate_id == "G1" and comment:
+            run.prompt = f"{run.prompt}\n\nUser correction: {comment}"
+        store.append_event(run_id, type="gate_failed", phase=run.phase, message=f"{gate_id} rejected, redoing phase",
+                           data={"gate": gate_id, "comment": comment})
+    run.status = RunStatus.queued
+    store.save_run(run)
+    return run
+
+
+class Orchestrator:
+    def __init__(self, run_id: str):
+        self.run = store.load_run(run_id)
+        self.dir = store.run_dir(run_id)
+        self.settings = get_settings()
+        self.preset = self.settings.preset(self.run.budget_preset)
+        self.ctx = AgentContext(emit=self._step, on_decision=self._decision, seed=self.settings.seed)
+
+    # ---------- plumbing ----------
+    def _emit(self, type_: str, message: str, data: dict[str, Any] | None = None) -> None:
+        store.append_event(self.run.id, type=type_, phase=self.run.phase, message=message, data=data or {})
+
+    def _step(self, message: str, data: dict) -> None:
+        self._emit("step", message, data)
+
+    def _decision(self, d) -> None:
+        self._emit("decision", f"{d.agent}: {d.title} → {d.decision}", d.model_dump())
+
+    def _enter(self, phase: Phase) -> None:
+        self.run.phase = phase
+        self.run.status = RunStatus.running
+        store.save_run(self.run)
+        self._emit("phase_started", phase.value)
+
+    def _gate(self, gate_id: str, ok: bool, reason: str, hard: bool = True) -> bool:
+        gate = _gate(self.run, gate_id)
+        gate.status, gate.reason = (GateStatus.passed if ok else GateStatus.failed), reason
+        self._emit("gate_passed" if ok else "gate_failed", f"{gate_id}: {reason}", {"gate": gate_id, "hard": hard})
+        store.save_run(self.run)
+        if not ok and hard:
+            raise RuntimeError(f"{gate_id} failed: {reason}")
+        return ok
+
+    def _await(self, gate_id: str, data: dict[str, Any]) -> bool:
+        """Return True if the run must pause for the user."""
+        gate = _gate(self.run, gate_id)
+        if self.run.auto_approve:
+            gate.status, gate.reason = GateStatus.passed, "auto_approve"
+            self._emit("gate_passed", f"{gate_id} auto-approved", {"gate": gate_id})
+            store.save_run(self.run)
+            return False
+        gate.status = GateStatus.awaiting_approval
+        self.run.status = RunStatus.awaiting_approval
+        store.save_run(self.run)
+        self._emit("gate_pending", f"{gate_id}: waiting for user approval", {"gate": gate_id, **data})
+        return True
+
+    def _passed(self, gate_id: str) -> bool:
+        return _gate(self.run, gate_id).status == GateStatus.passed
+
+    # ---------- driver ----------
+    def advance(self) -> Run:
+        try:
+            for gate_id, phase_fn in [("G1", self.business), ("G2", self.data_understanding),
+                                      ("G3", self.data_preparation), ("G4", self.modeling),
+                                      ("G5", self.evaluation)]:
+                if self._passed(gate_id) or (gate_id == "G4" and _gate(self.run, "G4").status == GateStatus.failed):
+                    continue
+                if phase_fn() == "pause":
+                    return self.run
+            self.deployment()
+        except Exception as e:
+            log.exception("run %s failed", self.run.id)
+            self.run.status, self.run.error = RunStatus.failed, f"{type(e).__name__}: {e}"
+            self._emit("error", self.run.error)
+        finally:
+            self.run.token_usage = {**self.run.token_usage, **dict(self.ctx.meter.usage)}
+            store.save_run(self.run)
+        return self.run
+
+    # ---------- phases ----------
+    def business(self):
+        self._enter(Phase.bu)
+        spec_path = self.dir / "task_spec.yaml"
+        if spec_path.exists() and (self.dir / "task_spec.user_edited").exists():
+            spec = TaskSpec.model_validate(store.read_yaml(spec_path))  # user edited via PUT
+        else:
+            head = store.load_dataset(self.run.dataset_id)
+            spec = propose_task_spec(self.run.prompt, list(head.columns), head.nunique().to_dict(), len(head),
+                                     self.ctx, preset=self.run.budget_preset)
+            store.write_yaml(spec_path, spec.model_dump(mode="json"))
+        if spec.task_type != "classification":
+            raise NotImplementedError("only classification is implemented in this scaffold")
+        return "pause" if self._await("G1", {"task_spec": spec.model_dump(mode="json")}) else None
+
+    def data_understanding(self):
+        self._enter(Phase.du)
+        spec = self.task_spec()
+        df = store.load_dataset(self.run.dataset_id)
+        if spec.target not in df.columns:
+            raise ValueError(f"target '{spec.target}' not in dataset")
+        profile = run_profiler(df, spec, self.ctx)
+        store.write_json(self.dir / "profile.json", profile.model_dump(mode="json"))
+        summary = {"cv_strategy": profile.cv_strategy.model_dump(), "drop": profile.drop,
+                   "n_classes": profile.target.n_classes, "imbalance_ratio": profile.target.imbalance_ratio}
+        return "pause" if self._await("G2", summary) else None
+
+    def data_preparation(self):
+        self._enter(Phase.dp)
+        spec, profile = self.task_spec(), self.profile()
+        df = _stratified_sample(_labelled(store.load_dataset(self.run.dataset_id), spec.target), spec.target,
+                                self.preset["sample_rows"], self.settings.seed)
+        df.to_csv(self.dir / "train_sample.csv", index=False) if self.preset["sample_rows"] else None
+        plan = plan_features(profile, self.ctx)
+        store.write_json(self.dir / "feature_plan.json", plan)
+        cv = profile.cv_strategy
+        groups = df[cv.group_column] if cv.group_column else None
+        folds = make_folds(df[spec.target].astype(str), cv, groups, self.preset["n_splits"], self.settings.seed)
+        ids = df[spec.id_column] if spec.id_column else pd.Series(range(len(df)))
+        store.write_json(self.dir / "folds.json", dict(zip(ids.astype(str), folds.tolist())))
+        X = self._X(df, spec)
+        ok = spec.target not in X.columns and (folds >= 0).all()
+        self._gate("G3", ok, f"{X.shape[1]} raw features, {len(set(folds))} folds ({cv.kind})")
+
+    def modeling(self):
+        self._enter(Phase.mod)
+        spec = self.task_spec()
+        df, folds = self._train_frame(spec)
+        X, y = self._X(df, spec), df[spec.target].astype(str)
+        plan = store.read_json(self.dir / "feature_plan.json")
+
+        exp_path = self.dir / "experiments.jsonl"
+        exp_path.unlink(missing_ok=True)
+
+        def on_exp(exp):
+            with open(exp_path, "a") as f:
+                f.write(exp.model_dump_json() + "\n")
+            self._emit("experiment_logged", f"{exp.name}: macro_f1={exp.macro_f1:.4f}", exp.model_dump())
+
+        best, _ = run_experiments(X, y, folds, plan, self.preset, self.ctx, on_exp)
+        self._step("baseline DecisionTree on same folds", {})
+        base = baseline_cv(X, y, folds, plan["date_columns"])
+        store.write_json(self.dir / "best_model.json", {"params": best.params, "features": best.feature_options,
+                                                        "metrics": best.metrics})
+        np.save(self.dir / "oof_proba.npy", best.oof_proba)
+        report = CVReport(
+            metrics=best.metrics, per_class=best.per_class, labels=best.classes,
+            confusion_matrix=confusion(y, best.oof_pred, best.classes), baseline=base,
+        )
+        store.write_json(self.dir / "cv_report.json", report.model_dump())
+        self.run.best_metrics = {k: v for k, v in best.metrics.items() if k != "rows_evaluated"}
+        ok = best.metrics["macro_f1"] > base["macro_f1"]
+        self.ctx.decide("orchestrator", "Gate G4: compare against baseline", "pass" if ok else "fail (soft, run continues)",
+                        rationale=[f"best Macro-F1 {best.metrics['macro_f1']:.4f} vs DecisionTree {base['macro_f1']:.4f}, same folds",
+                                   "G4 is soft: a quick run that loses still deploys so the UI has a model, but stays flagged"],
+                        source="metrics")
+        # soft gate: a quick run that loses to the baseline still deploys, but is flagged
+        self._gate("G4", best.metrics["macro_f1"] > base["macro_f1"],
+                   f"macro_f1 {best.metrics['macro_f1']:.4f} vs baseline {base['macro_f1']:.4f}", hard=False)
+
+    def evaluation(self):
+        self._enter(Phase.eval)
+        spec = self.task_spec()
+        report = CVReport.model_validate(store.read_json(self.dir / "cv_report.json"))
+        df, folds = self._train_frame(spec)
+        from src.models.train_cv import CVResult
+        best_cfg = store.read_json(self.dir / "best_model.json")
+        oof = np.load(self.dir / "oof_proba.npy")
+        best = CVResult(params=best_cfg["params"], oof_proba=oof, oof_pred=np.array(report.labels)[oof.argmax(1)],
+                        classes=report.labels, metrics=report.metrics, per_class=report.per_class,
+                        fold_macro_f1=[], seconds=0)
+        checks = validate(best, report.baseline, spec.target, list(self._X(df, spec).columns), self.ctx)
+        report.checks = checks
+        store.write_json(self.dir / "cv_report.json", report.model_dump())
+        hard = ["target_not_in_features", "transforms_fit_in_fold"]
+        failed = [k for k in hard if not checks[k]]
+        self._gate("G5", not failed, "all hard checks green" if not failed else f"failed: {failed}")
+
+    def deployment(self):
+        self._enter(Phase.dep)
+        spec = self.task_spec()
+        best_cfg = store.read_json(self.dir / "best_model.json")
+        df, _ = self._train_frame(spec)
+        t0 = time.perf_counter()
+        model = fit_full(self._X(df, spec), df[spec.target], best_cfg["params"], best_cfg["features"],
+                         self.settings.seed)
+        model_id = store.new_id("mdl")
+        mdir = store.model_dir(model_id)
+        mdir.mkdir(parents=True)
+        joblib.dump(model, mdir / "model.joblib")
+        meta = {
+            "model_id": model_id, "run_id": self.run.id, "target": spec.target, "id_column": spec.id_column,
+            "classes": list(model.classes_), "metrics": best_cfg["metrics"], "params": best_cfg["params"],
+            "drivers": _drivers(model), "input_columns": list(self._X(df, spec).columns),
+            "created_at": store.now().isoformat(), "fit_seconds": round(time.perf_counter() - t0, 1),
+        }
+        store.write_json(mdir / "meta.json", meta)
+        self.run.model_id = model_id
+        self._step("model saved", {"model_id": model_id})
+        self.ctx.decide("orchestrator", "Deploy the final model", f"refit best config on {len(df):,} rows",
+                        rationale=[f"best config: {best_cfg['params']}",
+                                   "refit on all training rows of this run (CV models are discarded)",
+                                   f"most influential inputs: {', '.join(meta['drivers'])}"],
+                        inputs={"model_id": model_id, "fit_seconds": meta["fit_seconds"]}, source="metrics")
+
+        if self.run.test_dataset_id:
+            test = store.load_dataset(self.run.test_dataset_id)
+            pred = model.predict(test[meta["input_columns"]])
+            id_col = spec.id_column or "row_id"
+            ids = test[id_col] if id_col in test else pd.Series(range(len(test)), name=id_col)
+            sub = pd.DataFrame({id_col: ids, spec.target: pred})
+            sub.to_csv(self.dir / "submission.csv", index=False)
+            checks = validate_submission(sub, ids, [id_col, spec.target])
+            self._step("submission written", checks)
+            if not all(checks.values()):
+                raise RuntimeError(f"submission invalid: {checks}")
+
+        self.run.status = RunStatus.completed
+        self._emit("run_completed", "done", {"model_id": model_id, "metrics": self.run.best_metrics,
+                                             "token_usage": dict(self.ctx.meter.usage)})
+
+    # ---------- helpers ----------
+    def task_spec(self) -> TaskSpec:
+        return TaskSpec.model_validate(store.read_yaml(self.dir / "task_spec.yaml"))
+
+    def profile(self) -> Profile:
+        return Profile.model_validate(store.read_json(self.dir / "profile.json"))
+
+    def _train_frame(self, spec: TaskSpec) -> tuple[pd.DataFrame, np.ndarray]:
+        sample = self.dir / "train_sample.csv"
+        df = pd.read_csv(sample, low_memory=False) if sample.exists() \
+            else _labelled(store.load_dataset(self.run.dataset_id), spec.target)
+        fold_map = store.read_json(self.dir / "folds.json")
+        ids = df[spec.id_column].astype(str) if spec.id_column else pd.Series(range(len(df))).astype(str)
+        return df, ids.map(fold_map).to_numpy(dtype=int)
+
+    @staticmethod
+    def _X(df: pd.DataFrame, spec: TaskSpec) -> pd.DataFrame:
+        return df.drop(columns=[c for c in (spec.target, spec.id_column) if c and c in df.columns])
+
+
+def _gate(run: Run, gate_id: str) -> Gate:
+    return next(g for g in run.gates if g.id == gate_id)
+
+
+def _labelled(df: pd.DataFrame, target: str) -> pd.DataFrame:
+    """Training rows need a label; unlabeled rows are reported by the profiler and skipped."""
+    return df[df[target].notna()].reset_index(drop=True)
+
+
+def _stratified_sample(df: pd.DataFrame, target: str, n: int | None, seed: int) -> pd.DataFrame:
+    """Sample ~n rows, keeping every class (small classes kept whole)."""
+    if not n or len(df) <= n:
+        return df
+    frac = n / len(df)
+    parts = [g.sample(n=min(len(g), max(math.ceil(len(g) * frac), 30)), random_state=seed)
+             for _, g in df.groupby(target)]
+    return pd.concat(parts).sample(frac=1, random_state=seed).reset_index(drop=True)
+
+
+def _drivers(model, top: int = 5) -> list[str]:
+    """Top raw input columns by LightGBM split importance (derived features map back to their source)."""
+    names = model.named_steps["features"].get_feature_names_out()
+    imp = model.named_steps["model"].feature_importances_
+    agg: dict[str, float] = {}
+    for n, v in zip(names, imp):
+        raw = n.split("__")[0]
+        agg[raw] = agg.get(raw, 0) + float(v)
+    return sorted(agg, key=agg.get, reverse=True)[:top]

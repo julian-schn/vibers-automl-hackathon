@@ -1,0 +1,130 @@
+# Backend API — frontend handoff
+
+FastAPI backend for the CRISP-DM AutoML workflow (see `docs/scaffold.excalidraw`).
+Contract: [`openapi.json`](./openapi.json) (regenerate with `python scripts/export_openapi.py`).
+Interactive docs while the server runs: <http://localhost:8000/docs>.
+
+## Run it
+
+```bash
+uv venv --python 3.12 .venv && uv pip install --python .venv -r requirements.txt
+.venv/bin/uvicorn src.api.main:app --reload          # http://localhost:8000
+```
+
+Without the server (no LLM calls, gates auto-approved):
+
+```bash
+.venv/bin/python run_pipeline.py --preset quick        # or full; writes outputs/submission.csv
+.venv/bin/python -m src.predict --model-id mdl_xxx --input data/test_features.csv --out outputs/submission.csv
+```
+
+`run_pipeline.py` sets `AUTOML_NO_LLM=1` so every agent uses its rule-based fallback and the
+result is deterministic. Set the same variable on the server to switch all LLM calls off.
+
+A lean reference frontend (vanilla JS, no build) is served at <http://localhost:8000/ui/>
+from `frontend/`. Run without `--reload` while training: a reload restarts the worker
+(interrupted runs resume on startup, but lose the in-flight phase).
+
+CORS allows `http://localhost:3000` and `http://localhost:5173` by default
+(override: `AUTOML_CORS_ORIGINS='["http://localhost:4200"]'`).
+No API key needed: every agent has a deterministic fallback.
+
+Generate a typed client, e.g. `npx openapi-typescript docs/api/openapi.json -o src/api.d.ts`.
+
+## User flow → endpoints
+
+```text
+ 1. upload CSV               POST /datasets                  (multipart "file")  -> dataset_id
+    (optional test CSV)      POST /datasets                                       -> test_dataset_id
+ 2. describe use case        POST /runs {dataset_id, prompt, test_dataset_id?, budget_preset}
+ 3. watch progress           GET  /runs/{id}/events          (SSE)
+ 4. G1: confirm task         GET  /runs/{id}/task-spec       -> show + let user edit
+                             PUT  /runs/{id}/task-spec       (optional edit)
+                             POST /runs/{id}/gates/G1/approve {approved, comment}
+ 5. G2: confirm profile      GET  /runs/{id}/profile         -> column types, drops, CV strategy
+                             POST /runs/{id}/gates/G2/approve
+ 6. training (automatic)     events: experiment_logged, gate_passed/failed (G3-G5)
+ 7. results                  GET  /runs/{id}/experiments, /runs/{id}/evaluation (confusion matrix)
+                             GET  /runs/{id}/submission      (CSV download, if test set given)
+ 8. use the model            POST /models/{model_id}/predict  {rows:[{...}], top_k, explain}
+                             POST /models/{model_id}/predict/batch  (CSV in, CSV out)
+```
+
+`budget_preset: "quick"` (default) finishes in ~45 s on the full train set — use it while developing.
+`"full"` is the submission-quality run.
+
+Rejecting a gate (`approved: false`) re-runs that phase. For G1 the `comment` is appended to
+the prompt; editing the task_spec via `PUT` first makes the edit stick.
+
+## Run state
+
+`GET /runs/{id}` returns `status` (`queued | running | awaiting_approval | completed | failed`),
+`phase` (`business_understanding … deployment`), `gates[]` (G1–G5 with `status`, `reason`,
+`human`), `best_metrics`, `model_id`, `token_usage` (per agent), `error`.
+
+G4 (beats baseline) is a *soft* gate: a failed G4 is shown but the run still deploys.
+
+## SSE events
+
+`GET /runs/{id}/events` sends `event: <type>`, `id: <n>`, `data: <Event JSON>`:
+
+| type | when | `data` highlights |
+|---|---|---|
+| `phase_started` | entering a CRISP-DM phase | — |
+| `step` | agent/tool progress | `agent`, `llm` (`fallback` or model name) |
+| `decision` | an agent made a choice | `AgentDecision`: `agent`, `title`, `decision`, `rationale[]`, `alternatives[]{option, why_not}`, `inputs`, `source` (`rules` / `llm` / `metrics`), `llm[]{model, system, user, response, tokens}` |
+| `gate_pending` | waiting for user (G1/G2) | `gate`, `task_spec` or `cv_strategy` summary |
+| `gate_passed` / `gate_failed` | gate decided | `gate`, `hard` |
+| `experiment_logged` | one CV experiment done | full `Experiment` |
+| `run_completed` | done | `model_id`, `metrics`, `token_usage` |
+| `error` | run failed | — |
+
+The stream **closes** when the run completes, fails or pauses at a gate. After approving,
+reconnect (`EventSource` does this automatically and sends `Last-Event-ID`; you can also pass
+`?after=<id>`). `GET /runs/{id}/events/log` returns the same events as plain JSON.
+
+## Agent reasoning
+
+Every agent reports its choices as `decision` events (schema `AgentDecision` in
+`src/schemas/run.py`). Filter `GET /runs/{id}/events/log` by `type == "decision"` to rebuild
+the reasoning trail. LLM prompts and responses are clipped at 4,000 characters each. During a
+run they contain column names and profile statistics, never raw data rows. Exception: at
+prediction time the `translator` agent sends the predicted label plus the row's values for the
+top 3 input columns.
+
+## LLM providers
+
+`configs/agents.yaml` sets base URL, model and key env var **per agent**; any OpenAI-compatible
+endpoint works (OpenAI, OpenRouter, Anthropic compat layer, Ollama, vLLM).
+Machine-specific settings go in `configs/agents.local.yaml` (gitignored, same shape, merged
+over `agents.yaml`). Start from the templates:
+
+```bash
+cp configs/agents.local.example.yaml configs/agents.local.yaml   # models per agent
+cp .env.example .env                                             # API keys (gitignored)
+```
+
+Keys are read from real environment variables first, then from `.env`. The yaml only names
+the variable (`api_key_env`), so no key ends up in a config file. Restart the server after
+changing either file. Minimal example for a local Ollama model:
+
+```yaml
+defaults:
+  base_url: http://localhost:11434/v1
+  model: qwen3.5:9b
+  api_key_env: null
+  timeout_s: 120
+  reasoning_effort: none   # reasoning models otherwise spend the whole token budget thinking
+```
+
+Gotcha: without `reasoning_effort: none`, qwen3.x returns an empty answer and the agent falls
+back to rules (visible as `llm: error` in the log).
+
+`GET /agents` shows which agents are live (`mode: "llm"`) or on fallback.
+
+## Storage
+
+Everything lives under `outputs/` (gitignored): `datasets/<id>/`, `runs/<id>/`
+(`task_spec.yaml`, `profile.json`, `feature_plan.json`, `folds.json`, `experiments.jsonl`,
+`cv_report.json`, `submission.csv`, `events.jsonl`), `models/<id>/`.
+Override with `AUTOML_OUTPUTS_DIR`.

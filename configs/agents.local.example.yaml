@@ -1,0 +1,33 @@
+# Per-machine LLM setup. Copy and adjust:
+#   cp configs/agents.local.example.yaml configs/agents.local.yaml
+#   cp .env.example .env   # then paste your keys
+#
+# Merged over configs/agents.yaml: anything you leave out keeps the shared default.
+# Keys are never written here, only the NAME of the env var that holds them (api_key_env).
+# Check the result in the UI sidebar or with: curl localhost:8000/agents
+
+# Default for every agent (here: OpenRouter)
+defaults:
+  base_url: https://openrouter.ai/api/v1
+  model: openai/gpt-4o-mini
+  api_key_env: OPENROUTER_API_KEY
+  timeout_s: 60
+
+# Per-agent overrides: pick a model per job. Delete what you don't need.
+agents:
+  business:                       # prompt -> task spec: worth a strong model, runs once per run
+    model: anthropic/claude-sonnet-4.5
+  profiler:                       # stats -> hypotheses: cheap model is fine
+    model: openai/gpt-4o-mini
+  translator:                     # one explanation per predicted row: cheap and fast, or local
+    base_url: http://localhost:11434/v1
+    model: qwen3.5:9b
+    api_key_env: null             # Ollama needs no key
+    timeout_s: 120
+    reasoning_effort: none        # qwen3.x / reasoning models: answer directly, don't think
+  # feature / experimenter / validator have no LLM step yet; enabling them changes nothing.
+
+# Other providers (same OpenAI-compatible shape):
+#   OpenAI     base_url: https://api.openai.com/v1      api_key_env: OPENAI_API_KEY
+#   Anthropic  base_url: https://api.anthropic.com/v1/  api_key_env: ANTHROPIC_API_KEY
+#   Ollama     base_url: http://localhost:11434/v1      api_key_env: null
