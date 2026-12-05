@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 from collections import Counter
 from typing import TypeVar
@@ -33,17 +34,23 @@ class TokenMeter:
 
 class OpenAICompatClient:
     def __init__(self, agent: str, base_url: str, model: str, api_key: str | None,
-                 temperature: float = 0.0, max_tokens: int = 1500, timeout_s: float = 60):
+                 temperature: float = 0.0, max_tokens: int = 1500, timeout_s: float = 60,
+                 reasoning_effort: str | None = None):
         self.agent = agent
         self.model = model
         self.base_url = base_url
         self.temperature = temperature
         self.max_tokens = max_tokens
+        # reasoning models (qwen3.x, deepseek-r1, o-series) can spend the whole budget thinking;
+        # "none" turns that off where the provider supports it (Ollama, OpenAI)
+        self.reasoning_effort = reasoning_effort
         self.transcript: list[dict] = []  # every exchange, for the run's decision log
         self._client = OpenAI(base_url=base_url, api_key=api_key or "not-needed", timeout=timeout_s, max_retries=1)
 
     def chat(self, system: str, user: str, meter: TokenMeter | None = None, json_mode: bool = False) -> str:
-        kwargs = {"response_format": {"type": "json_object"}} if json_mode else {}
+        kwargs: dict = {"response_format": {"type": "json_object"}} if json_mode else {}
+        if self.reasoning_effort:
+            kwargs["extra_body"] = {"reasoning_effort": self.reasoning_effort}
         resp = self._client.chat.completions.create(
             model=self.model, temperature=self.temperature, max_tokens=self.max_tokens,
             messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
@@ -77,7 +84,7 @@ def _clip(text: str, n: int = 4000) -> str:
 
 
 def _strip_fences(text: str) -> str:
-    t = text.strip()
+    t = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()  # reasoning models (qwen, deepseek)
     if t.startswith("```"):
         t = t.split("\n", 1)[1] if "\n" in t else t
         t = t.rsplit("```", 1)[0]

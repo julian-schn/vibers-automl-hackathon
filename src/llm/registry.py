@@ -11,8 +11,23 @@ from src.llm.client import OpenAICompatClient
 AGENTS = ["business", "profiler", "feature", "experimenter", "validator", "translator"]
 
 
+def _merged() -> dict[str, Any]:
+    """configs/agents.yaml, overlaid by the gitignored configs/agents.local.yaml if present."""
+    path = get_settings().agents_config
+    cfg = load_yaml(path)
+    local = path.with_name("agents.local.yaml")
+    if local.exists():
+        loc = load_yaml(local)
+        cfg["defaults"] = {**(cfg.get("defaults") or {}), **(loc.get("defaults") or {})}
+        agents = dict(cfg.get("agents") or {})
+        for name, over in (loc.get("agents") or {}).items():
+            agents[name] = {**(agents.get(name) or {}), **(over or {})}
+        cfg["agents"] = agents
+    return cfg
+
+
 def agent_config(agent: str) -> dict[str, Any]:
-    cfg = load_yaml(get_settings().agents_config)
+    cfg = _merged()
     override = (cfg.get("agents") or {}).get(agent) or {}
     return {**(cfg.get("defaults") or {}), **override}
 
@@ -28,7 +43,7 @@ def get_llm(agent: str) -> OpenAICompatClient | None:
     return OpenAICompatClient(
         agent=agent, base_url=cfg["base_url"], model=cfg["model"], api_key=api_key,
         temperature=cfg.get("temperature", 0.0), max_tokens=cfg.get("max_tokens", 1500),
-        timeout_s=cfg.get("timeout_s", 60),
+        timeout_s=cfg.get("timeout_s", 60), reasoning_effort=cfg.get("reasoning_effort"),
     )
 
 

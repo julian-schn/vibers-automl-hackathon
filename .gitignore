@@ -6,3 +6,4 @@ __pycache__/
 outputs/
 .DS_Store
 .playwright-mcp/
+configs/agents.local.yaml

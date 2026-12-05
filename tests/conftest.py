@@ -31,6 +31,13 @@ def outputs(tmp_path, monkeypatch):
     from src.config import get_settings
     get_settings.cache_clear()
     monkeypatch.setenv("AUTOML_OUTPUTS_DIR", str(tmp_path))
+    # isolate from a developer's configs/agents.local.yaml (e.g. a local Ollama model)
+    import shutil
+    from src.config import ROOT
+    cfg_dir = tmp_path / "configs"
+    cfg_dir.mkdir()
+    shutil.copy(ROOT / "configs" / "agents.yaml", cfg_dir / "agents.yaml")
+    monkeypatch.setenv("AUTOML_AGENTS_CONFIG", str(cfg_dir / "agents.yaml"))
     for k in ("OPENAI_API_KEY",):
         monkeypatch.delenv(k, raising=False)
     yield tmp_path

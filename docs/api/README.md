@@ -95,6 +95,21 @@ top 3 input columns.
 
 `configs/agents.yaml` sets base URL, model and key env var **per agent**; any OpenAI-compatible
 endpoint works (OpenAI, OpenRouter, Anthropic compat layer, Ollama, vLLM).
+Machine-specific settings go in `configs/agents.local.yaml` (gitignored, same shape, merged
+over `agents.yaml`). Example for a local Ollama model:
+
+```yaml
+defaults:
+  base_url: http://localhost:11434/v1
+  model: qwen3.5:9b
+  api_key_env: null
+  timeout_s: 120
+  reasoning_effort: none   # reasoning models otherwise spend the whole token budget thinking
+```
+
+Gotcha: without `reasoning_effort: none`, qwen3.x returns an empty answer and the agent falls
+back to rules (visible as `llm: error` in the log).
+
 `GET /agents` shows which agents are live (`mode: "llm"`) or on fallback.
 
 ## Storage

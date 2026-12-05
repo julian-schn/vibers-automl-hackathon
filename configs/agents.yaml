@@ -5,6 +5,8 @@
 #   Ollama      base_url: http://localhost:11434/v1           (api_key_env: null)
 #   vLLM / LM Studio / OpenCode gateways: their /v1 URL
 #
+# Machine-specific overrides go in configs/agents.local.yaml (gitignored, same shape).
+#
 # An agent whose api_key_env is set but missing from the environment runs its
 # deterministic fallback instead (logged as llm=fallback). enabled: false forces that.
 defaults:
@@ -15,6 +17,7 @@ defaults:
   max_tokens: 1500
   timeout_s: 60
   enabled: true
+  reasoning_effort: null   # e.g. "none" for local reasoning models (qwen3.x) so they answer directly
 
 agents:
   business: {}            # prompt + column names -> task_spec
