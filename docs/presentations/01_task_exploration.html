@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8">
+<title>Case 3 – Plan: CRISP-DM × Multi-Agent-Workflow</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400..700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+html,body{margin:0;height:100%;background:#0b1224;overflow:hidden}
+#stage{position:absolute;left:50%;top:50%;width:1920px;height:1080px;transform-origin:0 0}
+section{box-sizing:border-box;width:1920px;height:1080px;position:absolute;inset:0;display:none !important}
+section.active{display:flex !important}
+aside.notes{display:none}
+.arrow{font-size:48px;font-weight:700;align-self:center;width:40px;text-align:center}
+#hud{position:fixed;bottom:12px;right:16px;color:#C9D3E3;font:14px Inter,Arial,sans-serif;opacity:.7}
+section {
+  padding: 128px;
+  background: #F7F6F2;
+  color: #14213D;
+  font-family: 'Inter', Arial, sans-serif;
+  display: flex;
+  flex-direction: column;
+  gap: 48px;
+}
+section.dark { background: #14213D; color: #F7F6F2; }
+section.accent { background: #F2A65A; color: #14213D; }
+
+h1, h2, h3 { font-family: 'Space Grotesk', Arial, sans-serif; margin: 0; }
+h1 { font-size: 120px; font-weight: 700; line-height: 1.02; }
+h2 { font-size: 72px; font-weight: 700; line-height: 1.08; }
+h3 { font-size: 32px; font-weight: 700; line-height: 1.2; }
+p { margin: 0; }
+
+.eyebrow { font-size: 24px; font-weight: 600; letter-spacing: 3px; text-transform: uppercase; color: #A8480C; }
+.dark .eyebrow { color: #F2A65A; }
+.lead { font-size: 44px; line-height: 1.25; font-family: 'Space Grotesk', Arial, sans-serif; font-weight: 400; }
+.body { font-size: 32px; line-height: 1.4; color: #4A5568; }
+.dark .body { color: #C9D3E3; }
+.small { font-size: 24px; line-height: 1.4; color: #4A5568; }
+.dark .small { color: #C9D3E3; }
+.mono { font-family: 'JetBrains Mono', 'Courier New', monospace; }
+
+.head { display: flex; flex-direction: column; gap: 16px; }
+.row { display: flex; gap: 32px; }
+.grow { flex: 1; }
+
+.card { flex: 1; background: #FFFEFA; border: 2px solid #E3E0D6; border-radius: 20px; padding: 40px; display: flex; flex-direction: column; gap: 16px; }
+.dark .card { background: #1E2E52; border-color: #2E4170; }
+.card .tag { font-size: 24px; font-weight: 600; color: #A8480C; }
+.dark .card .tag { color: #F2A65A; }
+.card .txt { font-size: 28px; line-height: 1.4; color: #4A5568; }
+.dark .card .txt { color: #C9D3E3; }
+.card .code { font-family: 'JetBrains Mono', 'Courier New', monospace; font-size: 24px; color: #2B5BA8; }
+.dark .card .code { color: #8FB4F0; }
+
+.num { font-family: 'Space Grotesk', Arial, sans-serif; font-size: 120px; font-weight: 700; line-height: 1; color: #14213D; }
+.dark .num { color: #F7F6F2; }
+.num.hot { color: #A8480C; }
+
+.cover-foot { font-size: 24px; color: #C9D3E3; }
+
+@keyframes rise { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: translateY(0); } }
+.in { animation: rise 500ms ease-out both; animation-delay: calc(var(--i, 0) * 120ms); }
+
+</style></head><body>
+<div id="stage">
+<section id="cover" class="dark" style="justify-content:space-between">
+<p class="eyebrow">Hackathon · Case 3 · Team-Briefing</p>
+<div class="head">
+<h1 class="in" style="--i:0">Retail Contact Routing</h1>
+<p class="lead in" style="--i:1; color:#C9D3E3; max-width:1400px">Unser Plan: CRISP-DM als Gerüst, ein schlanker Multi-Agent-Workflow als Motor.</p>
+</div>
+<p class="cover-foot">Stand 5. Dezember 2026 · Entwurf zur Diskussion</p>
+<aside class="notes">Ziel dieser Runde: Aufgabe verstehen, Methode abnicken, zwei offene Entscheidungen treffen.</aside>
+</section>
+<section id="task">
+<div class="head">
+<p class="eyebrow">Die Aufgabe</p>
+<h2>Jeder Artikel braucht den richtigen Ansprechpartner</h2>
+</div>
+<p class="body" style="max-width:1500px">Kestrel Retail plant laufend Nachschub-Wellen. Jede SKU muss einem von 16 Einkäufern/Disponenten zugeordnet werden. Die alte Regel-Engine ist nicht mehr wartbar.</p>
+<div class="row grow">
+<div class="card in" style="--i:0">
+<p class="tag">01 · Problem</p>
+<h3>16-Klassen-Klassifikation</h3>
+<p class="txt">Aus 37 Merkmalen (Lieferant, Kategorie, Vertrag, Termine …) den Kontakt vorhersagen.</p>
+</div>
+<div class="card in" style="--i:1">
+<p class="tag">02 · Abgabe</p>
+<h3>Eine CSV-Datei</h3>
+<p class="txt">15.944 Zeilen für die Testdaten, Spalten:</p>
+<p class="code">row_id,contact</p>
+</div>
+<div class="card in" style="--i:2">
+<p class="tag">03 · Bewertung</p>
+<h3>Erst Qualität, dann Effizienz</h3>
+<p class="txt">1. Macro-F1 (alle 16 Klassen gleich wichtig)<br>2. Laufzeit, Token-Kosten, Autonomie</p>
+</div>
+</div>
+<aside class="notes">Wichtig: Gefordert ist nicht nur ein Modell, sondern ein automatisierter, wiederverwendbarer Multi-Agent-Workflow – das ist der eigentliche Kern des Cases.</aside>
+</section>
+<section id="data">
+<div class="head">
+<p class="eyebrow">Die Daten</p>
+<h2>Eine Klasse dominiert, elf sind winzig</h2>
+</div>
+<div class="row grow" style="gap:96px">
+<div style="display:flex; flex-direction:column; gap:40px; width:420px">
+<div><p class="num">64.053</p><p class="small">Trainingszeilen (Test: 15.944)</p></div>
+<div><p class="num">37</p><p class="small">Merkmale: IDs, Flags, Mengen, 8 Datumsspalten</p></div>
+<div><p class="num hot">29</p><p class="small">Beispiele hat die kleinste Klasse</p></div>
+</div>
+<div class="grow" style="display:flex; flex-direction:column; gap:28px; justify-content:center">
+<p class="small" style="font-weight:600; color:#14213D">Anteil am Training je Kontakt</p>
+<div class="row" style="align-items:center; gap:24px"><p class="mono small" style="width:220px">CONTACT_09</p><div class="grow"><div style="width:100%; height:44px; background:#14213D; border-radius:8px"></div></div><p class="small" style="width:110px; text-align:right">66,8 %</p></div>
+<div class="row" style="align-items:center; gap:24px"><p class="mono small" style="width:220px">CONTACT_13</p><div class="grow"><div style="width:24.9%; height:44px; background:#14213D; border-radius:8px"></div></div><p class="small" style="width:110px; text-align:right">16,6 %</p></div>
+<div class="row" style="align-items:center; gap:24px"><p class="mono small" style="width:220px">CONTACT_06</p><div class="grow"><div style="width:8.2%; height:44px; background:#14213D; border-radius:8px"></div></div><p class="small" style="width:110px; text-align:right">5,5 %</p></div>
+<div class="row" style="align-items:center; gap:24px"><p class="mono small" style="width:220px">CONTACT_16</p><div class="grow"><div style="width:8%; height:44px; background:#14213D; border-radius:8px"></div></div><p class="small" style="width:110px; text-align:right">5,3 %</p></div>
+<div class="row" style="align-items:center; gap:24px"><p class="mono small" style="width:220px">CONTACT_07</p><div class="grow"><div style="width:4.6%; height:44px; background:#14213D; border-radius:8px"></div></div><p class="small" style="width:110px; text-align:right">3,1 %</p></div>
+<div class="row" style="align-items:center; gap:24px"><p class="small" style="width:220px; color:#A8480C; font-weight:600">11 seltene</p><div class="grow"><div style="width:4%; height:44px; background:#A8480C; border-radius:8px"></div></div><p class="small" style="width:110px; text-align:right; color:#A8480C; font-weight:600">2,7 %</p></div>
+<p class="small" style="margin-top:8px">Macro-F1 gewichtet jede Klasse gleich: Die seltenen 11 zählen zusammen 11/16 der Note.</p>
+</div>
+</div>
+<aside class="notes">Die 11 seltenen Klassen liegen zwischen 406 und 29 Beispielen. Wer nur CONTACT_09 vorhersagt, hat 67 % Accuracy, aber Macro-F1 0,05.</aside>
+</section>
+<section id="insights">
+<div class="head">
+<p class="eyebrow">Erste Exploration</p>
+<h2>Vier Befunde, die das Vorgehen prägen</h2>
+</div>
+<div class="grow" style="display:grid; grid-template-columns:1fr 1fr; gap:32px">
+<div class="card in" style="--i:0">
+<p class="tag">Stärkstes Signal</p>
+<h3>Die Wave-ID allein trifft 92 %</h3>
+<p class="txt">Alle Test-Waves kommen im Training vor. Seltene Kontakte hängen oft an 1–2 Waves. Encoding nur out-of-fold, sonst Leakage.</p>
+</div>
+<div class="card in" style="--i:1">
+<p class="tag">Ballast</p>
+<h3>4 konstante, mehrere doppelte Spalten</h3>
+<p class="txt">Die drei Mengenspalten sind zu 99 % identisch, Buying Office = DC zu 98 %. Die Abweichungen selbst können Signal sein.</p>
+</div>
+<div class="card in" style="--i:2">
+<p class="tag">Feature-Potenzial</p>
+<h3>Datumsabstände statt Rohdaten</h3>
+<p class="txt">Vorlauf Prüfung → Lieferung, Lieferung innerhalb der Vertragslaufzeit, unbefristeter Vertrag.</p>
+</div>
+<div class="card in" style="--i:3">
+<p class="tag">Fehlwerte</p>
+<h3>Fehlen ist Information</h3>
+<p class="txt">Ohne Compliance-Prüfung verteilen sich die Kontakte völlig anders. Fehlt-Flags behalten, nicht wegimputieren.</p>
+</div>
+</div>
+<aside class="notes">Wave-Purity: Wenn man pro Wave die häufigste Klasse vorhersagt, liegt die Accuracy bei 92 %. CONTACT_04 und CONTACT_01 kommen jeweils nur in einer einzigen Wave vor.</aside>
+</section>
+<section id="baseline">
+<div class="head">
+<p class="eyebrow">Die Messlatte</p>
+<h2>Die mitgelieferte Baseline liegt schon bei 0,95</h2>
+</div>
+<table style="font-size:32px; color:#14213D; width:100%">
+<tr><th style="width:40%">Modell (aus baseline_model.py)</th><th style="text-align:right">Macro-F1</th><th style="text-align:right">Balanced Acc</th><th style="text-align:right">Accuracy</th></tr>
+<tr><td>Dummy: immer CONTACT_09</td><td style="text-align:right">0,050</td><td style="text-align:right">0,063</td><td style="text-align:right">66,8 %</td></tr>
+<tr><td>DecisionTree, Tiefe 20</td><td style="text-align:right; color:#A8480C">0,950</td><td style="text-align:right">0,941</td><td style="text-align:right">98,7 %</td></tr>
+</table>
+<div class="row grow">
+<div class="card">
+<p class="tag">Gemessen wie?</p>
+<p class="txt">Auf 20 % von train.csv (zufälliger, stratifizierter Split). Die Testdaten haben keine Labels, ihre Note kennt nur die Jury.</p>
+</div>
+<div class="card">
+<p class="tag">Was heißt das für uns?</p>
+<p class="txt">Gewinnen lässt sich nur noch bei den seltenen Klassen. Dort ist ein einzelner Split zu wackelig: Für CONTACT_12 stehen nur ~6 Zeilen im Validierungsset.</p>
+</div>
+</div>
+<aside class="notes">Ein Treffer mehr oder weniger bei einer seltenen Klasse verschiebt Macro-F1 schon um etwa 0,01. Deshalb brauchen wir wiederholte Kreuzvalidierung, um Fortschritt ehrlich zu messen.</aside>
+</section>
+<section id="crispdm">
+<div class="head">
+<p class="eyebrow">Methode · CRISP-DM</p>
+<h2>Sechs Phasen, je ein Ergebnis</h2>
+</div>
+<div class="grow" style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:24px">
+<div class="card in" style="--i:0; padding:32px">
+<p class="tag">1 · Business Understanding</p>
+<p class="txt">Ziel Macro-F1, Abgabeformat, Effizienz-Kriterien</p>
+<p class="code">config.yaml</p>
+</div>
+<div class="card in" style="--i:1; padding:32px">
+<p class="tag">2 · Data Understanding</p>
+<p class="txt">Typen, Fehlwerte, Konstanten, Klassenverteilung</p>
+<p class="code">profile.json</p>
+</div>
+<div class="card in" style="--i:2; padding:32px">
+<p class="tag">3 · Data Preparation</p>
+<p class="txt">Datumsabstände, Fehlt-Flags, Kategorien</p>
+<p class="code">features.py</p>
+</div>
+<div class="card in" style="--i:3; padding:32px">
+<p class="tag">4 · Modeling</p>
+<p class="txt">LightGBM + CatBoost, Klassengewichte, Optuna</p>
+<p class="code">experiments.jsonl</p>
+</div>
+<div class="card in" style="--i:4; padding:32px">
+<p class="tag">5 · Evaluation</p>
+<p class="txt">3×5-CV, Leakage-Check, Schwellen auf Macro-F1</p>
+<p class="code">cv_report.json</p>
+</div>
+<div class="card in" style="--i:5; padding:32px">
+<p class="tag">6 · Deployment</p>
+<p class="txt">Ein Befehl, Tests, Abgabe-CSV</p>
+<p class="code">run_pipeline.py</p>
+</div>
+</div>
+<aside class="notes">Jede Phase schreibt eine Datei mit festem Format. Die nächste Phase liest nur diese Datei – so lassen sich Agenten austauschen und einzeln testen.</aside>
+</section>
+<section id="principle" class="accent" style="justify-content:center">
+<p class="eyebrow" style="color:#14213D">Grundprinzip</p>
+<h1 class="in" style="--i:0">Das LLM entscheidet.<br>Der Code rechnet.</h1>
+<p class="lead in" style="--i:1; max-width:1500px; color:#2A2F3A">Agenten lesen kurze JSON-Zusammenfassungen, nie die rohen CSVs. Das spart Tokens, ist reproduzierbar und läuft in Minuten auf CPU.</p>
+<aside class="notes">Dieses Muster stammt aus ML-Agenten der Forschung (z. B. AIDE, MLE-bench): Idee, Experiment, messen, behalten oder verwerfen. Die schwere Arbeit macht deterministischer Python-Code.</aside>
+</section>
+<section id="architecture" class="dark">
+<div class="head">
+<p class="eyebrow">Architektur</p>
+<h2>Ein Orchestrator, vier Agenten</h2>
+</div>
+<div style="background:#F2A65A; color:#14213D; border-radius:20px; padding:32px 40px; display:flex; align-items:center; gap:32px">
+<h3 style="width:300px">Orchestrator</h3>
+<p style="font-size:28px; line-height:1.35">Führt durch die CRISP-DM-Phasen, prüft die Gates, hält Budget für Zeit, Runden und Tokens.</p>
+</div>
+<div class="row grow" style="gap:16px; align-items:stretch">
+<div class="card in" style="--i:0; padding:32px">
+<p class="tag">Agent 1</p>
+<h3>Profiler</h3>
+<p class="txt">Profiliert die Daten, leitet den Feature-Plan ab</p>
+<p class="code">profile.json</p>
+</div>
+<div class="arrow" style="color:#F2A65A">→</div>
+<div class="card in" style="--i:1; padding:32px">
+<p class="tag">Agent 2</p>
+<h3>Feature Engineer</h3>
+<p class="txt">Baut und testet die Feature-Pipeline</p>
+<p class="code">features.py</p>
+</div>
+<div class="arrow" style="color:#F2A65A">→</div>
+<div class="card in" style="--i:2; padding:32px">
+<p class="tag">Agent 3</p>
+<h3>Experimenter</h3>
+<p class="txt">Schlägt Experimente vor, behält nur Verbesserungen</p>
+<p class="code">experiments.jsonl</p>
+</div>
+<div class="arrow" style="color:#F2A65A">→</div>
+<div class="card in" style="--i:3; padding:32px">
+<p class="tag">Agent 4 · unabhängig</p>
+<h3>Validator</h3>
+<p class="txt">Leakage, CV-Streuung, Abgabeformat, Vergleich mit Baseline</p>
+<p class="code">cv_report.json</p>
+</div>
+</div>
+<aside class="notes">Der Validator sieht nur Ergebnisse und Code, nicht die Einschätzung des Experimenters – sonst bestätigt er nur, was ihm vorgelegt wird. Feste Schnittstellen: jede Rolle schreibt genau eine Datei mit festem Format. Gates: weiter erst, wenn z. B. CV-Macro-F1 über Baseline plus zweifache Streuung liegt und der Leakage-Check grün ist.</aside>
+</section>
+<section id="loop">
+<div class="head">
+<p class="eyebrow">Herzstück: die Experiment-Schleife</p>
+<h2>Idee → testen → messen → behalten</h2>
+</div>
+<div class="row" style="gap:16px; align-items:stretch">
+<div class="card in" style="--i:0; padding:32px">
+<p class="tag">1 · Idee</p>
+<p class="txt">Agent liest das Log und schlägt das nächste Experiment vor</p>
+</div>
+<div class="arrow" style="color:#A8480C">→</div>
+<div class="card in" style="--i:1; padding:32px">
+<p class="tag">2 · Experiment</p>
+<p class="txt">Skript läuft mit neuer Konfiguration</p>
+<p class="code">train_cv.py --config</p>
+</div>
+<div class="arrow" style="color:#A8480C">→</div>
+<div class="card in" style="--i:2; padding:32px">
+<p class="tag">3 · Messen</p>
+<p class="txt">3×5 Kreuzvalidierung: Macro-F1 ± Streuung, Laufzeit</p>
+</div>
+<div class="arrow" style="color:#A8480C">→</div>
+<div class="card in" style="--i:3; padding:32px">
+<p class="tag">4 · Entscheiden</p>
+<p class="txt">Behalten nur, wenn besser als der bisher Beste</p>
+</div>
+</div>
+<div style="border:2px dashed #A8480C; border-radius:20px; padding:24px 40px">
+<p class="small" style="color:#14213D"><b>Zurück zu 1</b>, jeder Versuch landet mit Konfiguration, Metrik, Laufzeit und Kommentar in <span style="color:#2B5BA8">experiments.jsonl</span>. Das Log ist das gemeinsame Gedächtnis und gleichzeitig unser Beleg für die Jury.</p>
+</div>
+<p class="small"><b style="color:#14213D">Abbruch:</b> max. N Runden · Zeitlimit · drei Runden ohne Fortschritt</p>
+<aside class="notes">Typische Hebel: Klassengewichte, neue Features, Tuning, Gewichte pro Klasse auf Macro-F1. Das Muster kommt aus ML-Agenten wie AIDE. Wichtig ist das Budget: Effizienz wird mitbewertet.</aside>
+</section>
+<section id="structure">
+<div class="head">
+<p class="eyebrow">Umsetzung in Claude Code</p>
+<h2>Eigene Skills, Subagenten, ein Befehl</h2>
+</div>
+<div class="row grow" style="gap:48px">
+<div style="width:760px; background:#14213D; border-radius:20px; padding:40px">
+<p class="mono" style="font-size:24px; line-height:1.45; color:#C9D3E3">.claude/<br>&#160;&#160;skills/<br>&#160;&#160;&#160;&#160;ml-profile/ · ml-features/<br>&#160;&#160;&#160;&#160;ml-experiment/ · ml-validate/<br>&#160;&#160;agents/<br>&#160;&#160;&#160;&#160;profiler · feature-engineer<br>&#160;&#160;&#160;&#160;experimenter · validator<br>src/<br>&#160;&#160;profile.py · features.py<br>&#160;&#160;train_cv.py · tune.py · predict.py<br>configs/base.yaml<br><span style="color:#F2A65A">run_pipeline.py</span><br><span style="color:#F2A65A">run_agents.py</span></p>
+</div>
+<div class="grow" style="display:flex; flex-direction:column; gap:32px">
+<div class="card">
+<p class="tag">Wiederverwendbar</p>
+<p class="txt">Skills und Skripte sind allgemein für Tabellen-Klassifikation. Alles Fallspezifische steht in base.yaml: Zielspalte, Metrik, Datumsspalten.</p>
+</div>
+<div class="card">
+<p class="tag">Zwei Wege, ein Kern</p>
+<p class="txt"><b>run_pipeline.py</b> läuft deterministisch, ganz ohne LLM.<br><b>run_agents.py</b> startet den autonomen Lauf über das Claude Agent SDK.</p>
+</div>
+</div>
+</div>
+<aside class="notes">Offen: ob das Agent SDK die Skills aus .claude/skills direkt lädt, prüfen wir in der Doku, bevor wir run_agents.py bauen.</aside>
+</section>
+<section id="roadmap">
+<div class="head">
+<p class="eyebrow">Fahrplan</p>
+<h2>Erst Pipeline, dann Agenten</h2>
+</div>
+<div class="row grow" style="gap:16px; align-items:stretch">
+<div class="card in" style="--i:0">
+<p class="num hot" style="font-size:72px">1</p>
+<h3>Skripte bauen</h3>
+<p class="txt">profile → features → train_cv. Eine schnelle Pipeline ohne LLM, die die Baseline schon schlägt.</p>
+</div>
+<div class="arrow" style="color:#A8480C">→</div>
+<div class="card in" style="--i:1">
+<p class="num hot" style="font-size:72px">2</p>
+<h3>Skills und Agenten</h3>
+<p class="txt">Übernehmen das Entscheiden: Feature-Ideen, nächstes Experiment, Freigabe.</p>
+</div>
+<div class="arrow" style="color:#A8480C">→</div>
+<div class="card in" style="--i:2">
+<p class="num hot" style="font-size:72px">3</p>
+<h3>Autonomer Lauf</h3>
+<p class="txt">run_agents.py mit Budget, dazu ein Bericht mit Laufzeit und Tokenverbrauch.</p>
+</div>
+</div>
+<div class="row" style="background:#14213D; border-radius:20px; padding:32px 40px; align-items:center; gap:48px">
+<p style="font-size:32px; font-weight:600; color:#F2A65A; width:260px">Unser Ziel</p>
+<p style="font-size:32px; color:#F7F6F2">Macro-F1 ≈ 0,97–0,99 in der Kreuzvalidierung (Baseline 0,95), unter 5 Minuten auf CPU</p>
+</div>
+<aside class="notes">Das Ziel ist eine Schätzung, keine Zusage. Ehrlich gemessen wird gegen die Baseline auf denselben Folds.</aside>
+</section>
+<section id="decisions" class="dark">
+<div class="head">
+<p class="eyebrow">Heute zu klären</p>
+<h2>Zwei Entscheidungen für heute</h2>
+</div>
+<div class="row grow">
+<div class="card in" style="--i:0">
+<p class="tag">Frage 1</p>
+<h3>Wie läuft der autonome Lauf?</h3>
+<p class="txt">A: Nur in Claude Code, Skills und Subagenten interaktiv starten.<br>B: Zusätzlich ein Agent-SDK-Skript, das alles mit einem Befehl durchzieht.</p>
+<p class="txt" style="color:#F2A65A; font-weight:600">Empfehlung: B, zahlt aufs Kriterium Autonomie ein.</p>
+</div>
+<div class="card in" style="--i:1">
+<p class="tag">Frage 2</p>
+<h3>Wie teilen wir uns auf?</h3>
+<p class="txt">Zum Beispiel parallel: eine Person baut die Skripte (Schritt 1), eine die Skills und Agenten (Schritt 2), eine bereitet Bericht und Präsentation vor.</p>
+<p class="txt" style="color:#F2A65A; font-weight:600">[Namen eintragen]</p>
+</div>
+</div>
+<p class="small">Danach als Erstes: Ordnerstruktur anlegen, LightGBM und CatBoost installieren, Kreuzvalidierung aufsetzen.</p>
+<aside class="notes">Die Umgebung .venv im Projektordner existiert bereits mit pandas und scikit-learn; die Baseline läuft.</aside>
+</section>
+
+</div>
+<div id="hud"></div>
+<script>
+const s=[...document.querySelectorAll('#stage > section')];let i=0;
+const stage=document.getElementById('stage'),hud=document.getElementById('hud');
+function fit(){const k=Math.min(innerWidth/1920,innerHeight/1080);stage.style.transform=`scale(${k}) translate(-50%,-50%)`;}
+function show(n){i=Math.max(0,Math.min(s.length-1,n));s.forEach((e,j)=>e.classList.toggle('active',j===i));hud.textContent=(i+1)+' / '+s.length+'  ·  ← → oder Klick  ·  F = Vollbild';history.replaceState(null,'','#'+(i+1));}
+addEventListener('keydown',e=>{if(['ArrowRight','PageDown',' '].includes(e.key))show(i+1);if(['ArrowLeft','PageUp'].includes(e.key))show(i-1);if(e.key==='f')document.documentElement.requestFullscreen?.();});
+addEventListener('click',e=>show(e.clientX>innerWidth/3?i+1:i-1));
+addEventListener('resize',fit);fit();show((parseInt(location.hash.slice(1))||1)-1);
+</script></body></html>
