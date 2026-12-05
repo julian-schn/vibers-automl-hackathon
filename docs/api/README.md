@@ -68,6 +68,20 @@ stratified sample: a preset's `sample_rows` and `max_memory_mb` (`configs/base.y
 budget, and classes under 30 rows are never sampled down. An ID is an integer or text column
 where at least 99 % of rows hold a distinct value; unique floats count as measurements.
 
+`profile.json` is for scripts and the UI. LLM prompts get `profile_llm.json`
+(`GET /runs/{id}/profile/llm`, built by `src/pipeline/llm_view.py:profile_for_llm`): the
+top-N columns by mutual information plus target, quality, scope and CV summaries, shrunk until
+it fits ~4k tokens. Tokens are estimated as compact-JSON characters / 4, so the number is
+provider-neutral, not exact. It carries column and class names, never cell values. The retail
+data fits whole (all 37 columns, ~900 tokens); wide data loses its lowest-signal columns first.
+
+`GET /runs/{id}/schema` returns the run's generated `schema.py` (pandera) as text. It is
+standalone: `validate(df)` raises on a missing feature column, a value of the wrong kind
+(text in a numeric column, a fraction in an integer column, an unparseable date) or a missing
+value in a column that had none in train or test. A category outside the known set (≤ 50
+levels) only warns, since the models handle unseen levels. The target is not in the schema and
+extra columns are allowed, so test features and full training rows both validate.
+
 Data preparation (Phase 3) removes only IDs and truly constant columns; near-constant and
 identical columns stay. `GET /runs/{id}/feature-plan` returns the switches for the generic
 generators in `src/features/generators.py`: pairwise date differences, far-future date flags,
@@ -76,6 +90,18 @@ e.g. ordered vs delivered quantity) and `frequency_encoding` (share of rows per 
 categoricals with ≥ 3 levels). Which pairs and frequencies are used is learned inside each CV
 fold; unseen levels get frequency 0. A column with one value plus gaps counts as near-constant,
 not constant, so it is kept (its missing flag carries the signal).
+
+The `feature` agent (LLM, step 3b) may propose up to 5 extra features as JSON ops:
+`date_diff(a,b)`, `eq_flag(a,b)`, `ratio(a,b)`, `is_value(a,value)` (`src/features/spec.py`). It
+sees only the compact profile, never rows. Ops with unknown columns or wrong types are rejected,
+never executed. Each valid op costs one small CV run (100-tree LightGBM on the run's folds) and is
+kept only if Macro-F1 improves by ≥ 0.002; kept ops land in `feature_plan.extra`. Without an LLM
+(or with `AUTOML_NO_LLM`) nothing extra is added and no ablation runs. Phase 3 writes
+`pipeline.yaml` (unfitted recipe), `feature_set.json` (every feature with its `origin`: raw,
+date_diff, special_value, missing_flag, eq_flag, frequency, llm, plus ablation results) and
+`folds.json`. Gate G3 runs the fixed checks in `src/features/checks.py` (target not a feature,
+every row in a fold, categories learned on the training fold only, no feature equal to the
+target, stable output columns); the tests use the same function.
 
 `budget_preset: "quick"` (default) finishes in ~45 s on the full train set — use it while developing.
 `"full"` is the submission-quality run.

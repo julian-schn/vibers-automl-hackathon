@@ -12,6 +12,7 @@ import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
 
 from src.features import generators as gen
+from src.features.spec import apply_ops
 from src.pipeline.dates import date_format, parse_dates
 
 
@@ -24,13 +25,14 @@ class TabularFeatures(BaseEstimator, TransformerMixin):
 
     def __init__(self, drop: list[str] | None = None, date_columns: list[str] | None = None,
                  date_intervals: bool = True, missing_flags: bool = True,
-                 equality_flags: bool = True, frequency_encoding: bool = True):
+                 equality_flags: bool = True, frequency_encoding: bool = True, extra: list[dict] | None = None):
         self.drop = drop
         self.date_columns = date_columns
         self.date_intervals = date_intervals
         self.missing_flags = missing_flags
         self.equality_flags = equality_flags
         self.frequency_encoding = frequency_encoding
+        self.extra = extra  # validated LLM ops (src/features/spec.py), kept only after ablation
 
     def fit(self, X: pd.DataFrame, y=None):
         X = X.drop(columns=[c for c in (self.drop or []) if c in X.columns])
@@ -46,6 +48,8 @@ class TabularFeatures(BaseEstimator, TransformerMixin):
                     if X[c].nunique() > 2]
         self.eq_pairs_ = gen.find_equality_pairs(X, eq_cands) if self.equality_flags else []
         self.freqs_ = gen.fit_frequencies(X, self.cat_cols_) if self.frequency_encoding else {}
+        extra_dates = {c for op in (self.extra or []) if op["op"] == "date_diff" for c in (op["a"], op["b"])}
+        self.extra_formats_ = {c: date_format(X[c]) for c in extra_dates if c in X}
         self.feature_names_out_ = list(self._transform(X.head(2)).columns)
         return self
 
@@ -75,6 +79,7 @@ class TabularFeatures(BaseEstimator, TransformerMixin):
         out.update(gen.missing_flags(X, self.missing_cols_))
         out.update(gen.equality_flags(X, self.eq_pairs_))
         out.update(gen.frequency_encoding(X, self.freqs_))
+        out.update(apply_ops(X, self.extra or [], getattr(self, "extra_formats_", {})))
         return pd.DataFrame(out, index=X.index)
 
     def feature_origins(self) -> dict[str, str]:

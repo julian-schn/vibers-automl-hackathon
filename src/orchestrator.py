@@ -27,8 +27,12 @@ from src.evaluation.score import confusion
 from src.models.catalog import DEFAULT_MODEL
 from src.models.portfolio import build_estimator
 from src.models.train_cv import fit_full, train_cv
+from src.features.checks import leakage_checks
+from src.features.transforms import TabularFeatures
 from src.pipeline.folds import make_folds
+from src.pipeline.llm_view import profile_for_llm
 from src.pipeline.profile import stratified_sample
+from src.pipeline.schema import write_schema
 from src.schemas.experiment import CVReport
 from src.schemas.profile import CVStrategy, Profile
 from src.schemas.run import Gate, GateStatus, Phase, Run, RunCreate, RunStatus
@@ -231,6 +235,12 @@ class Orchestrator:
         profile = run_profiler(df, spec, self.ctx, test=test, max_rows=self.preset.get("sample_rows"),
                                max_memory_mb=self.preset.get("max_memory_mb"))
         store.write_json(self.dir / "profile.json", profile.model_dump(mode="json"))
+        llm_view = profile_for_llm(profile)
+        store.write_json(self.dir / "profile_llm.json", llm_view)
+        write_schema(self.dir / "schema.py", df, profile, test=test, run_id=self.run.id)
+        self._step("Wrote profile.json, profile_llm.json and schema.py",
+                   {"llm_view_tokens": llm_view["token_estimate"],
+                    "llm_view_columns": len(llm_view["columns"]["rows"])})
         summary = {"cv_strategy": profile.cv_strategy.model_dump(), "drop": profile.drop,
                    "scope": profile.scope.model_dump() if profile.scope else None,
                    "n_classes": profile.target.n_classes, "imbalance_ratio": profile.target.imbalance_ratio}
@@ -244,16 +254,42 @@ class Orchestrator:
         df = stratified_sample(_labelled(store.load_dataset(self.run.dataset_id), spec.target), spec.target,
                                rows, self.settings.seed)
         df.to_csv(self.dir / "train_sample.csv", index=False) if rows else None
-        plan = plan_features(profile, self.ctx)
-        store.write_json(self.dir / "feature_plan.json", plan)
         cv = profile.cv_strategy
         groups = df[cv.group_column] if cv.group_column else None
         folds = make_folds(df[spec.target].astype(str), cv, groups, self.preset["n_splits"], self.settings.seed)
         ids = df[spec.id_column] if spec.id_column else pd.Series(range(len(df)))
         store.write_json(self.dir / "folds.json", dict(zip(ids.astype(str), folds.tolist())))
-        X = self._X(df, spec)
-        ok = spec.target not in X.columns and (folds >= 0).all()
-        self._gate("G3", ok, f"{X.shape[1]} raw features, {len(set(folds))} folds ({cv.kind})")
+        X, y = self._X(df, spec), df[spec.target].astype(str)
+        ablation: list[dict] = []
+        plan = plan_features(profile, self.ctx, spec=spec, X=X, y=y, folds=folds, ablation_out=ablation)
+        store.write_json(self.dir / "feature_plan.json", plan)
+        n_features = self._write_feature_artifacts(X, plan, ablation)
+        checks = leakage_checks(X, y, folds, plan)
+        self._step("leakage checks", checks)
+        failed = [k for k, v in checks.items() if not v]
+        self._gate("G3", not failed,
+                   f"{X.shape[1]} raw -> {n_features} features, {len(set(folds))} folds ({cv.kind})"
+                   + (f"; failed: {', '.join(failed)}" if failed else "; leakage checks passed"))
+
+    def _write_feature_artifacts(self, X: pd.DataFrame, plan: dict[str, Any], ablation: list[dict]) -> int:
+        """pipeline.yaml (unfitted recipe) and feature_set.json (feature, origin, ablation), Phase 3 outputs."""
+        store.write_yaml(self.dir / "pipeline.yaml", {
+            "variant": "tree",
+            "steps": [{"name": "features", "class": "src.features.transforms.TabularFeatures", "params": plan},
+                      {"name": "model", "class": "chosen in modeling (phase 4)"}],
+            "fit": "without target: once; learned parts (categories, pairs, frequencies): inside each CV fold",
+        })
+        t = TabularFeatures(**plan).fit(X)  # target-free fit, only to list the features it produces
+        by_name = {r["name"]: r for r in ablation}
+        store.write_json(self.dir / "feature_set.json", {
+            "note": "features as produced on all training rows; pairs and frequencies are re-learned per fold",
+            "features": [{"feature": f, "origin": o,
+                          "ablation": {k: by_name[f][k] for k in ("base_macro_f1", "macro_f1", "delta")}
+                          if f in by_name else None}
+                         for f, o in t.feature_origins().items()],
+            "discarded": [r for r in ablation if r["op"] not in plan.get("extra", [])],
+        })
+        return len(t.feature_names_out_)
 
     def modeling(self):
         self._enter(Phase.mod)
