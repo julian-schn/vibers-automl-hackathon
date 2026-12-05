@@ -22,6 +22,7 @@ from src.agents.feature import plan_features
 from src.agents.profiler import run_profiler
 from src.agents.validator import baseline_cv, validate, validate_submission
 from src.config import get_settings
+from src.llm.client import TokenMeter
 from src.evaluation.score import confusion
 from src.models.train_cv import fit_full, train_cv
 from src.pipeline.folds import make_folds
@@ -83,7 +84,11 @@ class Orchestrator:
         self.dir = store.run_dir(run_id)
         self.settings = get_settings()
         self.preset = self.settings.preset(self.run.budget_preset)
-        self.ctx = AgentContext(emit=self._step, on_decision=self._decision, seed=self.settings.seed)
+        self.ctx = AgentContext(emit=self._step, on_decision=self._decision, seed=self.settings.seed,
+                                meter=TokenMeter(self.run.tokens_by_phase), elapsed=self._elapsed)
+        self._phase_t0: float | None = None
+        self._time_hit = False
+        self._apply_budget()
 
     # ---------- plumbing ----------
     def _emit(self, type_: str, message: str, data: dict[str, Any] | None = None) -> None:
@@ -95,8 +100,45 @@ class Orchestrator:
     def _decision(self, d) -> None:
         self._emit("decision", f"{d.agent}: {d.title} → {d.decision}", d.model_dump())
 
+    # ---------- budget ----------
+    def _apply_budget(self) -> None:
+        """Hard limits from task_spec.budget; before Phase 1 has written it, from the preset."""
+        spec_path = self.dir / "task_spec.yaml"
+        if spec_path.exists():
+            b = TaskSpec.model_validate(store.read_yaml(spec_path)).budget
+            minutes, tokens = b.max_minutes, b.max_tokens
+        else:
+            minutes, tokens = self.preset.get("max_minutes"), self.preset.get("max_tokens")
+        self.ctx.max_seconds = None if minutes is None else float(minutes) * 60
+        self.ctx.max_tokens = None if tokens is None else int(tokens)
+
+    def _elapsed(self) -> float:
+        """Compute seconds of this run: finished phases + the running one (gate waits excluded)."""
+        running = time.perf_counter() - self._phase_t0 if self._phase_t0 is not None else 0.0
+        return sum(self.run.phase_timings.values()) + running
+
+    def _timed(self, phase: Phase, fn):
+        self._phase_t0 = time.perf_counter()
+        try:
+            return fn()
+        finally:
+            dt = time.perf_counter() - self._phase_t0
+            self._phase_t0 = None
+            self.run.phase_timings[phase.value] = round(self.run.phase_timings.get(phase.value, 0.0) + dt, 2)
+
+    def _check_time(self, after: Phase) -> None:
+        if self._time_hit or not self.ctx.over_time():
+            return
+        self._time_hit = True
+        self.ctx.decide("orchestrator", f"Time budget reached after {after.value}",
+                        "skip remaining experiments and optional checks, deploy the best model so far",
+                        rationale=[self.ctx.time_note(),
+                                   "phases needed for a valid model (preparation, one experiment, checks, deployment) still run"],
+                        source="rules")
+
     def _enter(self, phase: Phase) -> None:
         self.run.phase = phase
+        self.ctx.meter.phase = phase.value
         self.run.status = RunStatus.running
         store.save_run(self.run)
         self._emit("phase_started", phase.value)
@@ -130,20 +172,22 @@ class Orchestrator:
     # ---------- driver ----------
     def advance(self) -> Run:
         try:
-            for gate_id, phase_fn in [("G1", self.business), ("G2", self.data_understanding),
-                                      ("G3", self.data_preparation), ("G4", self.modeling),
-                                      ("G5", self.evaluation)]:
+            for gate_id, phase, phase_fn in [("G1", Phase.bu, self.business), ("G2", Phase.du, self.data_understanding),
+                                             ("G3", Phase.dp, self.data_preparation), ("G4", Phase.mod, self.modeling),
+                                             ("G5", Phase.eval, self.evaluation)]:
                 if self._passed(gate_id) or (gate_id == "G4" and _gate(self.run, "G4").status == GateStatus.failed):
                     continue
-                if phase_fn() == "pause":
+                if self._timed(phase, phase_fn) == "pause":
                     return self.run
-            self.deployment()
+                self._check_time(phase)
+            self._timed(Phase.dep, self.deployment)
         except Exception as e:
             log.exception("run %s failed", self.run.id)
             self.run.status, self.run.error = RunStatus.failed, f"{type(e).__name__}: {e}"
             self._emit("error", self.run.error)
         finally:
-            self.run.token_usage = {**self.run.token_usage, **dict(self.ctx.meter.usage)}
+            self.run.tokens_by_phase = self.ctx.meter.snapshot()
+            self.run.token_usage = dict(self.ctx.meter.usage)
             store.save_run(self.run)
         return self.run
 
@@ -157,7 +201,10 @@ class Orchestrator:
             head = store.load_dataset(self.run.dataset_id)
             spec = propose_task_spec(self.run.prompt, list(head.columns), head.nunique().to_dict(), len(head),
                                      self.ctx, preset=self.run.budget_preset)
+            spec.budget.max_minutes = float(self.preset.get("max_minutes", spec.budget.max_minutes))
+            spec.budget.max_tokens = int(self.preset.get("max_tokens", spec.budget.max_tokens))
             store.write_yaml(spec_path, spec.model_dump(mode="json"))
+        self._apply_budget()
         if spec.task_type != "classification":
             raise NotImplementedError("only classification is implemented in this scaffold")
         return "pause" if self._await("G1", {"task_spec": spec.model_dump(mode="json")}) else None
@@ -238,6 +285,11 @@ class Orchestrator:
         group = self.profile().cv_strategy.robustness_group_column
         if not group or not self.preset.get("robustness_check") or group not in df.columns:
             return None
+        if self.ctx.over_time():
+            self.ctx.decide("orchestrator", "Time budget: skip robustness check", f"no grouped re-score on '{group}'",
+                            rationale=[self.ctx.time_note(), "the check is optional; the main CV score stays valid"],
+                            source="rules")
+            return None
         self._step(f"robustness check: best config on folds grouped by {group}", {"group_column": group})
         g_folds = make_folds(y, CVStrategy(kind="stratified_group", group_column=group), df[group],
                              self.preset["n_splits"], self.settings.seed)
@@ -313,7 +365,9 @@ class Orchestrator:
 
         self.run.status = RunStatus.completed
         self._emit("run_completed", "done", {"model_id": model_id, "metrics": self.run.best_metrics,
-                                             "token_usage": dict(self.ctx.meter.usage)})
+                                             "token_usage": dict(self.ctx.meter.usage),
+                                             "tokens_by_phase": self.ctx.meter.snapshot(),
+                                             "phase_timings": self.run.phase_timings})
 
     # ---------- helpers ----------
     def task_spec(self) -> TaskSpec:

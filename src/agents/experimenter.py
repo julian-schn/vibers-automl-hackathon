@@ -43,6 +43,12 @@ def run_experiments(X: pd.DataFrame, y: pd.Series, folds: np.ndarray, features: 
                alternatives=[(n, "outside the budget for this preset") for n, _, _ in CANDIDATES[len(planned):]],
                source="rules")
     for i, (name, params, feat_override) in enumerate(planned):
+        if best is not None and ctx.over_time():
+            ctx.decide("orchestrator", "Time budget: stop experiments", f"skip {len(planned) - i} remaining experiment(s)",
+                       rationale=[ctx.time_note(), f"best so far: Macro-F1 {best.metrics['macro_f1']:.4f}",
+                                  "hard budget: keep and deploy the best model found so far"],
+                       alternatives=[(n, "time budget exhausted") for n, _, _ in planned[i:]], source="rules")
+            break
         params = {"n_estimators": preset["n_estimators"], **params}
         feats = {**features, **feat_override}
         ctx.emit(f"experiment {i + 1}: {name}", {"params": params})

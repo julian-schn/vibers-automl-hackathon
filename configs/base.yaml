@@ -9,6 +9,8 @@ presets:
     n_estimators: 100
     candidates: 1
     robustness_check: false   # skip the extra grouped CV to stay fast
+    max_minutes: 3            # hard budget: compute time over all phases (waiting at gates not counted)
+    max_tokens: 50000         # hard budget: LLM tokens over all agents
   full:    # submission quality: target < 5 min CPU
     sample_rows: null
     max_memory_mb: 4000
@@ -16,3 +18,5 @@ presets:
     n_estimators: 400
     candidates: 3
     robustness_check: true    # re-score the best config on grouped folds, if a grouping key exists
+    max_minutes: 10           # safety net above the ~7 min full run; on overrun the best model so far is deployed
+    max_tokens: 50000

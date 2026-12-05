@@ -71,27 +71,39 @@ def dataset_meta(dataset_id: str) -> dict[str, Any]:
 
 
 # ---------- runs ----------
+RUN_STATE = "run_state.json"
+LEGACY_RUN_STATE = "run.json"  # runs written before issue #8
+
+
 def run_dir(run_id: str) -> Path:
     return root() / "runs" / run_id
+
+
+def _run_state_path(d: Path) -> Path | None:
+    for name in (RUN_STATE, LEGACY_RUN_STATE):
+        if (d / name).exists():
+            return d / name
+    return None
 
 
 def save_run(run: Run) -> None:
     run.updated_at = now()
     run_dir(run.id).mkdir(parents=True, exist_ok=True)
     with _lock(run.id + ":run"):
-        (run_dir(run.id) / "run.json").write_text(run.model_dump_json(indent=2))
+        (run_dir(run.id) / RUN_STATE).write_text(run.model_dump_json(indent=2))
 
 
 def load_run(run_id: str) -> Run:
-    path = run_dir(run_id) / "run.json"
-    if not path.exists():
+    path = _run_state_path(run_dir(run_id))
+    if path is None:
         raise FileNotFoundError(run_id)
     return Run.model_validate_json(path.read_text())
 
 
 def list_runs() -> list[Run]:
     d = root() / "runs"
-    runs = [Run.model_validate_json(p.read_text()) for p in d.glob("*/run.json")] if d.exists() else []
+    paths = [_run_state_path(p) for p in d.iterdir() if p.is_dir()] if d.exists() else []
+    runs = [Run.model_validate_json(p.read_text()) for p in paths if p is not None]
     return sorted(runs, key=lambda r: r.created_at, reverse=True)
 
 

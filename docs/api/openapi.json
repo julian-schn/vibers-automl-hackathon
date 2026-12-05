@@ -2042,7 +2042,38 @@
               "type": "integer"
             },
             "type": "object",
-            "title": "Token Usage"
+            "title": "Token Usage",
+            "description": "Total LLM tokens per agent"
+          },
+          "tokens_by_phase": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Tokens By Phase",
+            "description": "{phase: {agent: {prompt, completion}}}"
+          },
+          "phase_timings": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Phase Timings",
+            "description": "Compute seconds per phase (waiting at gates not counted)"
+          },
+          "rollbacks": {
+            "type": "integer",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Rollbacks",
+            "description": "No-Go rollbacks used (max 1)",
+            "default": 0
           },
           "error": {
             "anyOf": [

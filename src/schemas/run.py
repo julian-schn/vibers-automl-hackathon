@@ -64,7 +64,12 @@ class Run(BaseModel):
     gates: list[Gate]
     model_id: str | None = None
     best_metrics: dict[str, float] | None = None
-    token_usage: dict[str, int] = Field(default_factory=dict)
+    token_usage: dict[str, int] = Field(default_factory=dict, description="Total LLM tokens per agent")
+    tokens_by_phase: dict[str, dict[str, dict[str, int]]] = Field(
+        default_factory=dict, description="{phase: {agent: {prompt, completion}}}")
+    phase_timings: dict[str, float] = Field(
+        default_factory=dict, description="Compute seconds per phase (waiting at gates not counted)")
+    rollbacks: int = Field(0, ge=0, le=1, description="No-Go rollbacks used (max 1)")
     error: str | None = None
     created_at: datetime
     updated_at: datetime

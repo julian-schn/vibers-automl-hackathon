@@ -76,7 +76,23 @@ the prompt; editing the task_spec via `PUT` first makes the edit stick.
 
 `GET /runs/{id}` returns `status` (`queued | running | awaiting_approval | completed | failed`),
 `phase` (`business_understanding … deployment`), `gates[]` (G1–G5 with `status`, `reason`,
-`human`), `best_metrics`, `model_id`, `token_usage` (per agent), `error`.
+`human`), `best_metrics`, `model_id`, `token_usage` (total per agent), `tokens_by_phase`
+(`{phase: {agent: {prompt, completion}}}`), `phase_timings` (compute seconds per phase, time
+waiting at a gate is not counted), `rollbacks` (No-Go rollbacks used, max 1), `error`.
+The same object is stored as `outputs/runs/<id>/run_state.json` (runs written before were
+`run.json`, which is still read).
+
+### Hard budget
+
+`task_spec.budget.max_minutes` and `max_tokens` are hard limits for one run. Defaults come from
+the preset in `configs/base.yaml` (`quick`: 3 min, `full`: 10 min, both 50,000 tokens); editing
+the task_spec at G1 overrides them.
+
+- **Time** is checked between phases and between experiments. On overrun the remaining
+  experiments and the optional robustness check are skipped and the best model so far is deployed.
+- **Tokens:** an agent does not start an LLM call if fewer tokens are left than the call may use
+  (`max_tokens` of that agent in `configs/agents.yaml`); it uses its rule-based fallback instead.
+- Every budget hit is a `decision` event from `orchestrator` with `source: "rules"`.
 
 G4 (beats baseline) is a *soft* gate: a failed G4 is shown but the run still deploys.
 
@@ -92,7 +108,7 @@ G4 (beats baseline) is a *soft* gate: a failed G4 is shown but the run still dep
 | `gate_pending` | waiting for user (G1/G2) | `gate`, `task_spec` or `cv_strategy` summary |
 | `gate_passed` / `gate_failed` | gate decided | `gate`, `hard` |
 | `experiment_logged` | one CV experiment done | full `Experiment` |
-| `run_completed` | done | `model_id`, `metrics`, `token_usage` |
+| `run_completed` | done | `model_id`, `metrics`, `token_usage`, `tokens_by_phase`, `phase_timings` |
 | `error` | run failed | — |
 
 The stream **closes** when the run completes, fails or pauses at a gate. After approving,
