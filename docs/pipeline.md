@@ -79,6 +79,7 @@ LLM sieht nur Unterlagen + Spaltennamen, keine Datenwerte. ✅ **G1**
 
 | # | Schritt | Was | Werkzeug |
 | --- | --- | --- | --- |
+| 0 | Scope *(schlank)* | Größe (Zeilen × Spalten, Speicher) vs. Budget → volle Daten oder stratifizierte Stichprobe; seltene Klassen bleiben vollständig | pandas `memory_usage` · Regel im Skript |
 | 1 | Beschreiben | Typen erkennen, Fehlwerte, Kardinalität | pandas (`dtypes`, `isna`, `nunique`, `describe`, `to_datetime(errors="coerce")`) |
 | 2 | Ziel analysieren | Klassenanteile / Verteilung → Metrik-Empfehlung | pandas (`value_counts(normalize=True)`, `skew`) |
 | 3 | Ballast finden | konstante, doppelte, hoch korrelierte Spalten (nur markieren) | pandas · sklearn (`hash_pandas_object`, `VarianceThreshold`, Korrelation / Cramér's V) |
@@ -87,17 +88,17 @@ LLM sieht nur Unterlagen + Spaltennamen, keine Datenwerte. ✅ **G1**
 | 6 | CV-Strategie | Gruppen / Zeitbezug? → stratifiziert, gruppiert oder zeitlich | Regeln im Skript |
 | 7 | Festhalten | `profile.json` (Agenten) · Report (Menschen) · Schema (Phase 6) | skrub · pandera |
 
-**Output:** `profile.json` — `columns{type, missing, cardinality, role} · target{dist, imbalance, metric_reco} · drop_or_merge · signal_ranking · quality{leakage, drift_auc, duplicates} · cv_strategy · agent_decisions · hypotheses`; dazu `data_report.html` (optional) und `schema.py` (pandera).
+**Output:** `profile.json` — `scope{rows, cols, memory_mb, sample_frac}` · `columns{type, missing, cardinality, role} · target{dist, imbalance, metric_reco} · drop_or_merge · signal_ranking · quality{leakage, drift_auc, duplicates} · cv_strategy · agent_decisions · hypotheses`; dazu `data_report.html` (optional) und `schema.py` (pandera).
 LLM sieht nur `profile.json`, nie Rohdaten. ✅ **G2**
 
-**Pflicht vs. Agent wählt:** Schritte 1, 2, 3 (konstant/doppelt), 7 laufen immer; 4, 5, 6, Korrelation und Report wählt der Agent – mit Begründung in `agent_decisions`.
+**Pflicht vs. Agent wählt:** Schritte 0, 1, 2, 3 (konstant/doppelt), 7 laufen immer; 4, 5, 6, Korrelation und Report wählt der Agent – mit Begründung in `agent_decisions`.
 
 ## Phase 3 · Data Preparation — Feature-Agent
 
 | # | Schritt | Was | Werkzeug |
 | --- | --- | --- | --- |
 | 1 | Input lesen + Folds | `profile.json` + `task_spec` laden, `folds.json` aus `cv_strategy` erzeugen | json · pydantic · `Stratified(Group)KFold` |
-| 2 | Bereinigen *(ohne Target)* | IDs / konstante Spalten raus, Duplikate zusammenführen, Typen casten | pandas · feature-engine |
+| 2 | Bereinigen *(ohne Target)* | IDs / konstante Spalten früh raus, Duplikate zusammenführen, Typen casten + verkleinern (`int64`→`int32`, Text→`category`) | pandas (`astype`, `to_numeric(downcast=…)`) · feature-engine |
 | 3 | Feature Engineering *(ohne Target)* | Datumsabstände, Verhältnisse, Flags aus Hypothesen – je per Ablation geprüft | pandas · `FunctionTransformer` |
 | 4 | Fehlwerte + Encoding *(pro Fold)* | modellabhängig: Baum-Variante schlank, Linear-Variante vollständig | Bäume: nativ · Linear: `SimpleImputer(add_indicator)`, OneHot, `TargetEncoder`, Scaler |
 | 5 | Feature Selection *(optional, pro Fold)* | als Experiment mit/ohne – nur über Folds stabile Features | `VarianceThreshold`, `SelectKBest(MI)`, `permutation_importance`, `RFECV` (nur mit Budget) |
@@ -114,7 +115,7 @@ Ohne Target: einmal anwenden · mit Target / gelernt: pro Fold fitten. ✅ **G3*
 | 2 | Baselines | Dummy + einfaches Modell auf denselben Folds → Untergrenze | `DummyClassifier`, `LogisticRegression`, `cross_validate` |
 | 3 | Kandidaten screenen | nur sinnvolle Modellfamilien je Task-Typ mit Defaults, Top 2–3 weiter | sklearn · lightgbm · catboost · xgboost |
 | 4 | Imbalance-Strategie | Klassengewichte / Sample-Weights, Resampling nur im Fold | `class_weight`, `compute_sample_weight` · imbalanced-learn |
-| 5 | Tuning (Experiment-Schleife) | Idee → Run → Messen → Behalten/Verwerfen, Early Stopping, Budget | optuna (TPE, Pruning, `n_trials` + `timeout` aus Budget) |
+| 5 | Tuning (Experiment-Schleife) | Idee → Run → Messen → Behalten/Verwerfen, Early Stopping, Budget | optuna (TPE, Pruning, `n_trials` + `timeout` aus Budget); bei großen Daten Successive Halving (erst Teilmenge, nur Beste auf allen Daten) |
 | 6 | Auf Zielmetrik optimieren | Schwellen / Klassengewichte auf OOF-Wahrscheinlichkeiten, Kalibrierung | `scipy.optimize` · `CalibratedClassifierCV` |
 | 7 | Ensemble + Auswahl | Top-Modelle mitteln / stacken, bestes nach CV mean ± σ + Laufzeit | `VotingClassifier`, `StackingClassifier`, OOF-Mittelung |
 
@@ -174,6 +175,8 @@ Sortiert nach erwartetem Hebel auf die Jury-Kriterien.
 
 ### Zuverlässigkeit & Laufzeit (20 %)
 
+- [ ] **Datenmenge scopen (schlank, niedrige Priorität):** Phase 2 Schritt 0 (Stichprobe nur bei großen Daten, stratifiziert, seltene Klassen komplett), Phase 3 Typen verkleinern, Phase 4 Optuna-Pruning / Successive Halving. Für Case 3 (64k × 37, 16 MB) kein Engpass – lohnt sich v. a. für Wiederverwendbarkeit mit großen Daten. Zeilen **nie** nach „Relevanz“ filtern (Verzerrung), nur exakte Duplikate entfernen.
+
 - [ ] Jeder Agent ruft nur getestete Werkzeuge auf (kein frei generierter Analyse-Code) → reproduzierbar.
 - [ ] Zeitbudget pro Phase im Orchestrator; Optuna mit `timeout`. Ziel: Gesamtlauf < 5 min auf CPU.
 - [ ] Ein Befehl für alles (`run_pipeline.py`) + Lauf ohne LLM als Fallback.
@@ -188,6 +191,14 @@ Sortiert nach erwartetem Hebel auf die Jury-Kriterien.
 
 - [ ] `experiments.jsonl` + `agent_decisions` + `decision.json` als Story: „Was hat der Agent entschieden und warum?“
 - [ ] Vorher/Nachher: Baseline 0,95 → unser Score, Laufzeit, Tokens.
+
+## Priorität der Potenziale (Empfehlung)
+
+1. CV-Strategie entscheiden (blockiert alles Weitere)
+2. Macro-F1-Optimierung: Klassengewichte + Schwellen pro Klasse
+3. Auto-Modus statt User-Bestätigung bei G1/G2
+4. Domänen-Features (Datumsabstände, Fehlt-Flags)
+5. Datenmenge scopen (schlank)
 
 ## Offene Entscheidungen
 
