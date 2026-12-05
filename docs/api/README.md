@@ -86,8 +86,10 @@ reconnect (`EventSource` does this automatically and sends `Last-Event-ID`; you 
 
 Every agent reports its choices as `decision` events (schema `AgentDecision` in
 `src/schemas/run.py`). Filter `GET /runs/{id}/events/log` by `type == "decision"` to rebuild
-the reasoning trail. LLM prompts and responses are clipped at 4,000 characters each. They
-contain column names and profile statistics, never raw data rows.
+the reasoning trail. LLM prompts and responses are clipped at 4,000 characters each. During a
+run they contain column names and profile statistics, never raw data rows. Exception: at
+prediction time the `translator` agent sends the predicted label plus the row's values for the
+top 3 input columns.
 
 ## LLM providers
 
