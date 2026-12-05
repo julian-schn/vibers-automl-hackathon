@@ -37,6 +37,11 @@ def run_profiler(df: pd.DataFrame, spec: TaskSpec, ctx: AgentContext) -> Profile
 
 
 def _explain(p: Profile, ctx: AgentContext) -> None:
+    if p.quality.missing_target:
+        ctx.decide("profiler", "Handle rows without a label", f"exclude {p.quality.missing_target:,} rows",
+                   rationale=[f"{p.quality.missing_target:,} rows have no value in '{p.target.name}'",
+                              "they cannot be used for training or scoring; they are kept in the dataset file"],
+                   alternatives=[("impute the label", "would invent ground truth")])
     by_name = {c.name: c for c in p.columns}
     reasons = []
     for c in p.drop:

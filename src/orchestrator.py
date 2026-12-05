@@ -177,7 +177,7 @@ class Orchestrator:
     def data_preparation(self):
         self._enter(Phase.dp)
         spec, profile = self.task_spec(), self.profile()
-        df = _stratified_sample(store.load_dataset(self.run.dataset_id), spec.target,
+        df = _stratified_sample(_labelled(store.load_dataset(self.run.dataset_id), spec.target), spec.target,
                                 self.preset["sample_rows"], self.settings.seed)
         df.to_csv(self.dir / "train_sample.csv", index=False) if self.preset["sample_rows"] else None
         plan = plan_features(profile, self.ctx)
@@ -297,7 +297,8 @@ class Orchestrator:
 
     def _train_frame(self, spec: TaskSpec) -> tuple[pd.DataFrame, np.ndarray]:
         sample = self.dir / "train_sample.csv"
-        df = pd.read_csv(sample, low_memory=False) if sample.exists() else store.load_dataset(self.run.dataset_id)
+        df = pd.read_csv(sample, low_memory=False) if sample.exists() \
+            else _labelled(store.load_dataset(self.run.dataset_id), spec.target)
         fold_map = store.read_json(self.dir / "folds.json")
         ids = df[spec.id_column].astype(str) if spec.id_column else pd.Series(range(len(df))).astype(str)
         return df, ids.map(fold_map).to_numpy(dtype=int)
@@ -309,6 +310,11 @@ class Orchestrator:
 
 def _gate(run: Run, gate_id: str) -> Gate:
     return next(g for g in run.gates if g.id == gate_id)
+
+
+def _labelled(df: pd.DataFrame, target: str) -> pd.DataFrame:
+    """Training rows need a label; unlabeled rows are reported by the profiler and skipped."""
+    return df[df[target].notna()].reset_index(drop=True)
 
 
 def _stratified_sample(df: pd.DataFrame, target: str, n: int | None, seed: int) -> pd.DataFrame:

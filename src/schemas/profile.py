@@ -31,6 +31,7 @@ class Quality(BaseModel):
     duplicate_columns: list[list[str]] = Field(default_factory=list)
     leakage_suspects: list[str] = Field(default_factory=list)
     drift_auc: float | None = None
+    missing_target: int = Field(0, description="rows without a label; excluded from training")
 
 
 class CVStrategy(BaseModel):

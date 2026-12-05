@@ -8,9 +8,9 @@ import numpy as np
 import pandas as pd
 from sklearn.feature_selection import mutual_info_classif
 
+from src.pipeline.dates import date_format
 from src.schemas.profile import ColumnProfile, CVStrategy, Profile, Quality, TargetProfile
 
-DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}")
 GROUP_NAME_RE = re.compile(r"(group|wave|batch|session|cluster|episode)", re.I)
 NEAR_CONSTANT = 0.999
 
@@ -23,8 +23,7 @@ def infer_type(s: pd.Series) -> str:
         return "binary"
     if pd.api.types.is_numeric_dtype(s):
         return "numeric"
-    sample = non_null.astype(str).head(200)
-    if sample.str.match(DATE_RE).mean() > 0.95:
+    if date_format(non_null) is not None:
         return "date"
     if non_null.nunique() == len(non_null) and len(non_null) > 50:
         return "id"
@@ -82,6 +81,8 @@ def build_profile(
     seed: int = 42,
     mi_sample: int = 20_000,
 ) -> Profile:
+    missing_target = int(df[target].isna().sum())
+    df = df[df[target].notna()]  # unlabeled rows cannot be learned from
     y = df[target].astype(str)
     features = [c for c in df.columns if c not in {target, id_column}]
     types = {c: infer_type(df[c]) for c in features}
@@ -130,7 +131,8 @@ def build_profile(
 
     return Profile(
         n_rows=len(df), n_cols=df.shape[1], columns=columns, target=target_profile,
-        quality=Quality(near_constant=near_constant, duplicate_columns=dup_groups, leakage_suspects=leakage),
+        quality=Quality(near_constant=near_constant, duplicate_columns=dup_groups, leakage_suspects=leakage,
+                        missing_target=missing_target),
         cv_strategy=cv, drop=drop,
         signal_ranking=sorted(mi, key=mi.get, reverse=True),
         hypotheses=hypotheses,
