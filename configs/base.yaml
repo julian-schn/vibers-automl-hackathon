@@ -5,10 +5,10 @@ presets:
   quick:   # for frontend dev loops: ~30 s
     sample_rows: 20000
     n_splits: 3
-    n_estimators: 150
+    n_estimators: 100
     candidates: 1
   full:    # submission quality: target < 5 min CPU
     sample_rows: null
     n_splits: 5
-    n_estimators: 600
+    n_estimators: 400
     candidates: 3
