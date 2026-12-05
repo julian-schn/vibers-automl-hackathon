@@ -68,8 +68,9 @@ prüft die Gates und hält das Budget (Zeit, Runden, Tokens). Zustand in `run_st
 | 2 | Unterlagen lesen | README, Brief, Data Dictionary + nur Spaltennamen der Daten | Datei-Reader · `pd.read_csv(nrows=0)` |
 | 3 | Problem einordnen | Task-Typ, Zielspalte, ID-Spalte | LLM + Regeln |
 | 5 | Rahmenbedingungen | Budget (Zeit, Tokens), Hardware, Erklärbarkeit | Defaults in `config` |
+| 5b | Modell-Vorfilter *(harte Constraints)* | Modelle aus dem Portfolio streichen, die Vorgaben verletzen: Task-Typ, Erklärbarkeit, nur CPU, Modellgröße / Latenz, Wahrscheinlichkeiten nötig | Regeln gegen `model_catalog.yaml` |
 
-**Output:** `task_spec.yaml` — `task_type · target · id_column · metric{primary, secondary} · success_criterion · baseline · output{format, columns, proba} · budget{time, tokens, hardware} · explainability · open_questions`
+**Output:** `task_spec.yaml` — `task_type · target · id_column · metric{primary, secondary} · success_criterion · baseline · output{format, columns, proba} · budget{time, tokens, hardware} · explainability · candidate_models (nach Constraint-Filter, mit Begründung) · open_questions`
 LLM sieht nur Unterlagen + Spaltennamen, keine Datenwerte. ✅ **G1**
 
 - [ ] Schritte 4 (Erfolg messbar machen: Metrik, Baseline), 6 (Output klären) und 7 (Bestätigen + festhalten) wurden im Excalidraw entfernt – der Output enthält aber `metric`, `baseline`, `output`. Wieder aufnehmen oder Output kürzen?
@@ -113,13 +114,31 @@ Ohne Target: einmal anwenden · mit Target / gelernt: pro Fold fitten. ✅ **G3*
 | --- | --- | --- | --- |
 | 1 | Input lesen + Testdesign | Phase-3-Outputs + Metrik / Baseline / Budget + Imbalance | json · pydantic · `make_scorer`, Seed fix |
 | 2 | Baselines | Dummy + einfaches Modell auf denselben Folds → Untergrenze | `DummyClassifier`, `LogisticRegression`, `cross_validate` |
-| 3 | Kandidaten screenen | nur sinnvolle Modellfamilien je Task-Typ mit Defaults, Top 2–3 weiter | sklearn · lightgbm · catboost · xgboost |
+| 3 | Kandidaten screenen | Portfolio aus `candidate_models` mit Defaults, billig → teuer, kurze CV (Successive Halving); Top 2 ins Tuning. Einzige Daten-Regel: sehr große Daten / knappes Budget → nur LightGBM | sklearn · lightgbm · catboost |
 | 4 | Imbalance-Strategie | Klassengewichte / Sample-Weights, Resampling nur im Fold | `class_weight`, `compute_sample_weight` · imbalanced-learn |
 | 5 | Tuning (Experiment-Schleife) | Idee → Run → Messen → Behalten/Verwerfen, Early Stopping, Budget | optuna (TPE, Pruning, `n_trials` + `timeout` aus Budget); bei großen Daten Successive Halving (erst Teilmenge, nur Beste auf allen Daten) |
 | 6 | Auf Zielmetrik optimieren | Schwellen / Klassengewichte auf OOF-Wahrscheinlichkeiten, Kalibrierung | `scipy.optimize` · `CalibratedClassifierCV` |
 | 7 | Ensemble + Auswahl | Top-Modelle mitteln / stacken, bestes nach CV mean ± σ + Laufzeit | `VotingClassifier`, `StackingClassifier`, OOF-Mittelung |
 
-> 💬 Team (Excalidraw): „Muss ja nicht alle Möglichen, nur die, die Sinn machen!“ → Auswahl der Kandidaten anhand `profile.json` (z. B. viele Kategorien → CatBoost; nur Zahlen → LightGBM/linear).
+> 💬 Team (Excalidraw): „Muss ja nicht alle Möglichen, nur die, die Sinn machen!“
+
+**Modellauswahl (Best Practice, angelehnt an AutoGluon / FLAML):**
+
+1. **Kleines festes Portfolio**, nach Kosten sortiert, in `model_catalog.yaml` mit Eigenschaften
+   (erklärbar, CPU, kann Kategorien, kann Klassengewichte, Speed):
+
+   | Modell | Rolle |
+   | --- | --- |
+   | `LogisticRegression` | Baseline + erklärbar (günstig) |
+   | `LightGBM` | Standard für Tabellendaten – **wird nie weggefiltert**, außer der User verlangt explizit ein anderes Modell |
+   | `CatBoost` | stark bei Kategorien mit hoher Kardinalität |
+   | `ExtraTrees` | robust, bringt Vielfalt fürs Ensemble |
+
+2. **Vorfilter nur nach harten Constraints aus dem Prompt** (Phase 1, Schritt 5b) – z. B. Erklärbarkeit gefordert, nur CPU, kleines Modell.
+3. **Daten entscheiden empirisch, nicht per Regel:** alle verbleibenden Kandidaten kurz screenen, der Score entscheidet. Regeln können danebenliegen, ein Screening nicht.
+4. Nicht im Portfolio (für Tabellendaten selten besser, teuer): SVM, kNN, Naive Bayes, neuronale Netze.
+
+Für Case 3 erwartet: LightGBM + CatBoost im Tuning, LogReg als Baseline.
 
 **Output:** `experiments.jsonl` · `best_model.yaml` · `oof_predictions` · `model_report.md` (optional).
 Gleiche Folds für alle · Seed fix · Budget hart · noch kein Fit auf Gesamtdaten. ✅ **G4**
