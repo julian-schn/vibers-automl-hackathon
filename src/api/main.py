@@ -1,20 +1,36 @@
 """FastAPI app. Run: uvicorn src.api.main:app --reload  ->  http://localhost:8000/docs"""
 
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
+from src import jobs, store
 from src.api.routes import agents, datasets, models, runs
 from src.config import ROOT, get_settings
 
 logging.basicConfig(level=logging.INFO)
+log = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    # runs execute in-process; resume any that a restart interrupted (they continue
+    # from the first gate that has not passed)
+    for run in store.list_runs():
+        if run.status in ("queued", "running"):
+            log.info("resuming interrupted run %s", run.id)
+            store.append_event(run.id, type="step", phase=run.phase, message="server restarted, resuming run")
+            jobs.submit(run.id)
+    yield
 
 app = FastAPI(
     title="AutoML Routing Backend",
     version="0.1.0",
+    lifespan=lifespan,
     description="CRISP-DM multi-agent AutoML workflow: upload data, describe the use case, approve gates, "
                 "get a tuned model and plain-language predictions.",
 )
