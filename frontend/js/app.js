@@ -494,7 +494,8 @@ class RunView {
       title: "Cross-validated Macro-F1 per experiment",
       items: experiments.map((e) => ({
         label: `#${e.id} ${e.name}`, value: e.macro_f1, muted: !e.kept,
-        tooltip: [fmt.num(e.macro_f1), `#${e.id} ${e.name}`, `± ${fmt.num(e.fold_macro_f1_std)} across folds`, `${e.seconds}s · ${e.kept ? "kept" : "discarded"}`],
+        tooltip: [fmt.num(e.macro_f1), `#${e.id} ${e.name}`, `± ${fmt.num(e.fold_macro_f1_std)} across folds`, `${e.seconds}s · ${e.kind === "baseline" ? "baseline" : e.kept ? "kept" : "discarded"}`,
+          e.variant && e.kind !== "baseline" ? `${e.model ?? e.name} on the ${e.variant} variant` : null, e.comment || null].filter(Boolean),
       })),
       max: 1,
       format: (v) => v.toFixed(2),
