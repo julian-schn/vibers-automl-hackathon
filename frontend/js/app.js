@@ -2,7 +2,7 @@
 
 import { api } from "./api.js";
 import { barChart, confusionHeatmap } from "./charts.js";
-import { comparisonBars, detailTable, metric, modelName, plainResults, previewTable, referenceExperiment, scoredModels, seconds } from "./dashboard.js";
+import { comparisonBars, detailTable, metric, modelName, plainResults, previewTable, qualitySummary, referenceExperiment, scoredModels, seconds } from "./dashboard.js";
 import { clear, downloadBlob, fmt, h, table, toast } from "./dom.js";
 import { getLang, onLangChange, setLang, t, translateStatic } from "./i18n.js";
 import { exportJson, exportXml } from "./sessionlog.js";
@@ -193,8 +193,8 @@ class RunView {
     this.refreshing = null;
     this.data = {};
     this.el = {
-      progress: h("div"), gate: h("div"), profile: h("div"), experiments: h("div"),
-      evaluation: h("div"), predict: h("div"), summary: h("div", { "aria-live": "polite" }), resources: h("div"),
+      progress: h("div"), technicalProgress: h("div"), gate: h("div"), profile: h("div"), experiments: h("div"),
+      evaluation: h("div"), predict: h("div"), modelTools: h("div"), summary: h("div", { "aria-live": "polite" }), resources: h("div"),
     };
     this.logList = h("ol", { class: "log", role: "log", "aria-live": "polite", "aria-label": t("log.aria") });
     this.showSteps = h("input", { type: "checkbox", id: "show-steps", checked: true });
@@ -206,9 +206,14 @@ class RunView {
 
   async mount() {
     this.title = h("h1", { tabindex: "-1" }, t("run.title"));
-    this.heroStatus = h("div", { class: "hero-status" });
-    this.heroMetrics = h("div", { class: "tiles hero-metrics" });
-    view.append(h("section", { class: "hero run-hero" }, this.heroStatus, this.title, this.heroMetrics), this.tabs());
+    this.heroCopy = h("p");
+    this.heroAction = h("div", { class: "hero-action" });
+    this.explanationText = h("div", { class: "explanation-text", "aria-live": "polite" });
+    this.explanation = h("details", { class: "result-explanation" }, h("summary", {}, t("results.explain")), this.explanationText);
+    this.explanation.addEventListener("toggle", () => {
+      if (this.explanation.open) this.explainRun();
+    });
+    view.append(h("section", { class: "hero run-hero" }, this.title, this.heroCopy, this.heroAction), this.tabs());
     await this.refresh();
     if (this.disposed) return;
     this.addEvents(await api.events(this.id));
@@ -221,7 +226,8 @@ class RunView {
     const sections = [
       ["overview", t("run.tab_overview"), this.el.gate, this.el.summary, this.el.predict, this.el.progress],
       ["comparison", t("run.tab_comparison"), this.el.experiments, this.el.evaluation],
-      ["technical", t("run.tab_technical"), this.el.resources, this.el.profile, this.reasoningCard()],
+      ["technical", t("run.tab_technical"), this.el.technicalProgress, this.el.resources, this.el.profile,
+        this.el.modelTools, this.reasoningCard()],
       ["activity", t("run.tab_activity"), this.logCard()],
     ];
     const select = (index, focus = false) => {
@@ -247,6 +253,7 @@ class RunView {
     const panels = sections.map(([id, , ...content]) => h("div", {
       id: `panel-${id}`, role: "tabpanel", "aria-labelledby": `tab-${id}`, tabindex: 0,
     }, content));
+    this.selectTab = (name) => select(sections.findIndex(([id]) => id === name));
     select(0);
     return h("div", { class: "run-tabs" }, h("div", { class: "tab-list", role: "tablist", "aria-label": t("run.tabs_aria") }, tabs), panels);
   }
@@ -315,27 +322,35 @@ class RunView {
   }
 
   renderHeadline() {
-    const { run, evaluation, model, spec, experiments } = this.data;
-    const ready = run.status === "completed";
-    const score = evaluation?.metrics?.macro_f1;
-    const tokens = Object.values(run.token_usage || {}).reduce((sum, n) => sum + n, 0);
-    const total = tokens + (this.summary?.tokens || 0);
-    const selected = model?.model_name ?? scoredModels(experiments.filter((e) => e.kind !== "baseline"))[0]?.model;
-    this.title.textContent = ready ? t("run.title_ready") : run.status === "failed" ? t("run.title_failed") : t("run.title");
-    clear(this.heroStatus).append(statusBadge(run.status),
-      h("span", { class: "hero-run-id" }, run.id));
-    clear(this.heroMetrics).append(
-      metric(ready ? t("run.selected_model") : t("run.what_to_predict"), ready ? modelName(selected) : (spec?.target || t("run.from_instructions"))),
-      metric(t("run.validation_score"), fmt.num(score, 3), t("run.validation_note")),
-      metric(t("run.elapsed"), this.elapsedText(), t("run.elapsed_note"), "elapsed"),
-      metric(t("run.llm_usage"), fmt.int(total), this.summaryPending ? t("run.tokens_pending")
-        : this.summary?.source !== "disabled" && this.summary && this.summary.tokens == null ? t("run.tokens_no_summary")
-        : t("run.tokens")));
+    const { run, model, testDataset } = this.data;
+    const complete = run.status === "completed";
+    const hasPredictions = complete && Boolean(run.test_dataset_id);
+    const count = testDataset?.n_rows;
+    this.title.textContent = hasPredictions ? (count == null ? t("results.ready") : t("results.ready_count", { count: fmt.int(count) }))
+      : complete ? t("results.ready_for_data") : run.status === "failed" ? t("run.title_failed")
+      : run.status === "awaiting_approval" ? t("results.review") : t("results.training");
+    this.heroCopy.textContent = hasPredictions ? (testDataset?.filename
+      ? t("results.source_file", { filename: testDataset.filename }) : t("predict.ready_generic"))
+      : complete ? t("results.upload") : run.prompt;
+    clear(this.heroAction);
+    if (hasPredictions) {
+      this.heroAction.append(h("a", { class: "button", href: api.submissionUrl(this.id), download: true }, t("predict.download")));
+    } else if (complete && model) {
+      this.heroAction.append(h("button", {
+        type: "button", onclick: () => {
+          this.selectTab("overview");
+          this.el.predict.querySelector("#batch-file")?.click();
+        },
+      }, t("results.choose_csv")));
+    }
   }
 
   renderSummary() {
-    const { run, spec } = this.data;
-    const complete = run.status === "completed";
+    const { run, evaluation } = this.data;
+    if (run.status === "completed") {
+      clear(this.el.summary).append(card(t("results.quality"), qualitySummary(evaluation), this.explanation));
+      return;
+    }
     const phaseText = {
       business_understanding: t("summary.phase_business_understanding"),
       data_understanding: t("summary.phase_data_understanding"),
@@ -344,30 +359,29 @@ class RunView {
       evaluation: t("summary.phase_evaluation"),
       deployment: t("summary.phase_deployment"),
     };
-    const description = complete ? this.summary?.text || plainResults(this.data)
-      : run.status === "failed" ? t("summary.failed")
+    const description = run.status === "failed" ? t("summary.failed")
       : run.status === "awaiting_approval" ? t("summary.awaiting")
       : phaseText[run.phase] || t("summary.preparing");
-    const source = this.summary?.source === "llm" ? t("summary.source_llm", { model: this.summary.model })
-      : this.summaryPending ? t("summary.source_pending")
-      : this.summary?.source === "unavailable" ? t("summary.source_unavailable")
-      : complete ? t("summary.source_measured") : null;
-    clear(this.el.summary).append(card(complete ? t("summary.title_done") : t("summary.title_running"),
-      source ? h("p", { class: "summary-source small" }, source) : null,
-      h("p", { class: "plain-summary" }, description),
-      !complete && spec && run.prompt ? h("p", { class: "small muted" }, run.prompt) : null));
-    if (complete && !this.summary && !this.summaryPending) {
-      this.summaryPending = true;
-      api.runSummary(this.id).then((result) => { this.summary = result; })
-        .catch(() => { this.summary = { source: "unavailable", tokens: null }; })
-        .finally(() => {
-          if (this.disposed) return;
-          this.summaryPending = false;
-          this.renderSummary();
-          this.renderHeadline();
-          this.renderResources();
-        });
+    clear(this.el.summary).append(card(t("summary.title_running"), h("p", { class: "plain-summary" }, description)));
+  }
+
+  async explainRun() {
+    if (this.disposed || this.summaryPending || this.summary) return;
+    this.summaryPending = true;
+    this.explanationText.textContent = t("results.explaining");
+    try {
+      this.summary = await api.runSummary(this.id);
+    } catch {
+      this.summary = { source: "unavailable", tokens: null };
+    } finally {
+      this.summaryPending = false;
     }
+    if (this.disposed) return;
+    const { text, source, model } = this.summary;
+    clear(this.explanationText).append(
+      h("p", {}, text || plainResults(this.data)),
+      h("p", { class: "small muted" }, source === "llm" ? t("summary.source_llm", { model }) : t("summary.source_measured")));
+    this.renderResources();
   }
 
   // ----- progress -----
@@ -386,13 +400,18 @@ class RunView {
       return h("li", { class: cls, "aria-current": i === idx && run.status !== "completed" ? "step" : null },
         `${i + 1}. ${label()}`, h("span", { class: "state" }, state));
     });
-    clear(this.el.progress).append(card(t("progress.title"),
+    clear(this.el.progress);
+    clear(this.el.technicalProgress);
+    const container = run.status === "completed" ? this.el.technicalProgress : this.el.progress;
+    container.append(card(t("progress.title"),
       h("ol", { class: "stepper", "aria-label": t("progress.aria") }, steps),
       run.error ? h("p", { class: "badge bad", role: "alert" }, run.error) : null));
   }
 
   renderResources() {
-    const { run } = this.data;
+    const { run, model, experiments } = this.data;
+    const selected = model?.model_name ?? scoredModels(experiments.filter((e) => e.kind !== "baseline"))[0]?.model;
+    const tokens = Object.values(run.token_usage || {}).reduce((sum, n) => sum + n, 0) + (this.summary?.tokens || 0);
     const timings = Object.entries(run.phase_timings || {});
     const compute = timings.reduce((sum, [, value]) => sum + value, 0);
     const gates = run.gates.map((gate) => h("li", { title: gate.reason || "" },
@@ -400,9 +419,11 @@ class RunView {
         `${gate.id} ${gate.label} · ${GATE[gate.status]?.[2]() ?? gate.status}`)));
     clear(this.el.resources).append(card(t("resources.title"),
       h("div", { class: "tiles" },
+        metric(t("run.selected_model"), run.model_id ? modelName(selected) : "—", run.id),
+        metric(t("run.elapsed"), this.elapsedText(), t("run.elapsed_note"), "elapsed"),
         metric(t("resources.processing"), timings.length ? seconds(compute) : "—", t("resources.processing_note")),
-        metric(t("resources.expl_tokens"), this.summary?.source === "disabled" ? "0" : fmt.int(this.summary?.tokens),
-          this.summary?.model ?? t("resources.summary_after"))),
+        metric(t("run.llm_usage"), fmt.int(tokens), this.summary && this.summary.tokens == null ? t("run.tokens_no_summary")
+          : this.summary?.tokens ? t("results.tokens_with_explanation", { count: fmt.int(this.summary.tokens) }) : t("run.tokens"))),
       this.budgetTable(run),
       h("details", {}, h("summary", {}, t("resources.show_gates")), h("ul", { class: "gates" }, gates))));
   }
@@ -725,8 +746,9 @@ class RunView {
 
   // ----- predict -----
   renderPredict() {
-    const { run, model, testDataset } = this.data;
+    const { run, model } = this.data;
     clear(this.el.predict);
+    clear(this.el.modelTools);
     if (!model || run.status !== "completed") return;
     const hasFile = Boolean(run.test_dataset_id);
     const file = h("input", { type: "file", id: "batch-file", accept: ".csv,text/csv" });
@@ -765,23 +787,14 @@ class RunView {
       cardText.querySelector("pre").textContent = text;
     }).catch(() => { /* Older runs may not have a model card. */ });
     const savedPreview = h("div", {});
-    this.el.predict.append(card(t("predict.title"),
-      hasFile ? h("div", { class: "prediction-ready" },
-        h("div", {},
-          h("h3", {}, t("predict.ready")),
-          h("p", { class: "small muted" }, testDataset
-            ? t("predict.ready_detail", { filename: testDataset.filename, n: fmt.int(testDataset.n_rows) })
-            : t("predict.ready_generic"))),
-        h("a", { class: "button", href: api.submissionUrl(this.id), download: true }, t("predict.download"))) :
-        h("h3", {}, t("predict.upload_title")),
-      hasFile ? savedPreview : null,
-      hasFile ? h("details", {}, h("summary", {}, t("predict.another")), upload) : upload,
-      this.samplePrediction(model, run),
-      downloads, cardText));
+    this.el.predict.append(card(hasFile ? t("results.prediction_file") : t("predict.upload_title"),
+      hasFile ? savedPreview : upload,
+      hasFile ? h("details", {}, h("summary", {}, t("predict.another")), upload) : null));
+    this.el.modelTools.append(card(t("results.model_tools"), downloads, cardText, this.samplePrediction(model, run)));
     if (hasFile) {
       api.submissionPreview(this.id).then((preview) => {
         if (preview?.rows?.length && savedPreview.isConnected) {
-          savedPreview.append(h("details", { open: true },
+          savedPreview.append(h("details", {},
             h("summary", {}, t("predict.preview")), previewTable(preview)));
         }
       }).catch(() => { /* The full CSV is still available through the download. */ });
@@ -969,7 +982,7 @@ function initLang() {
   buttons.forEach((b) => b.addEventListener("click", () => setLang(b.dataset.lang)));
   translateStatic();
   sync();
-  // re-render everything built from JS; the run view refetches its (language-specific) summary
+  // Re-render labels and use the new language for future explanations.
   onLangChange(() => { sync(); renderAgents(); route(); });
 }
 

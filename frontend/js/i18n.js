@@ -10,7 +10,7 @@ const listeners = [];
 function initialLang() {
   const stored = localStorage.getItem("lang");
   if (Object.hasOwn(LOCALES, stored ?? "")) return stored;
-  return (navigator.language || "").toLowerCase().startsWith("de") ? "de" : "en";
+  return "de";
 }
 
 let lang = initialLang();

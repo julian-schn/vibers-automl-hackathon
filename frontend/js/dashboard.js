@@ -10,6 +10,7 @@ const MODEL_NAMES = () => ({
   logreg: t("model.logistic_regression"),
   extratrees: t("model.extra_trees"),
   catboost: "CatBoost",
+  ensemble: t("results.ensemble"),
   random_forest: t("model.random_forest"),
   extra_trees: t("model.extra_trees"),
   logistic_regression: t("model.logistic_regression"),
@@ -71,21 +72,36 @@ export function detailTable(experiments) {
   ], experiments, { caption: t("dash.caption") });
 }
 
-export function plainResults({ evaluation, model, experiments, spec }) {
-  const target = model?.target ?? spec?.target ?? t("dash.target_fallback");
-  const named = model?.model_name ?? scoredModels(experiments.filter((e) => e.kind !== "baseline"))[0]?.model;
-  const score = evaluation?.metrics?.macro_f1;
-  const grouped = evaluation?.robustness?.metrics?.macro_f1;
-  const main = named ? t("dash.ready_named", { model: modelName(named), target }) : t("dash.ready", { target });
+export function plainResults({ evaluation, model, spec }) {
+  const target = model?.target ?? spec?.target;
+  const weakest = evaluation?.weakest_classes?.[0];
   return [
-    main,
-    score != null ? t("dash.scored", { score: fmt.num(score, 3) }) : "",
-    grouped != null && score - grouped > 0.05
-      ? t("dash.grouped_drop", { score: fmt.num(grouped, 3) }) : "",
+    target ? t("results.explanation_target", { target }) : "",
+    t("results.explanation_score"),
+    weakest ? t("results.explanation_weakest", { label: weakest.label }) : "",
   ].filter(Boolean).join(" ");
 }
 
 export function previewTable(preview) {
   return table(preview.columns.map((key, index) => ({ key, label: index === 1 ? t("dash.prediction_col", { column: key }) : key })),
     preview.rows, { caption: t("dash.preview_caption") });
+}
+
+export function qualitySummary(evaluation) {
+  const score = evaluation?.metrics?.macro_f1;
+  if (score == null) return h("p", {}, t("results.no_quality"));
+  const baseline = evaluation?.baseline?.macro_f1;
+  const grouped = evaluation?.robustness?.metrics?.macro_f1;
+  const row = (label, value, reference = false) => h("div", { class: `quality-row ${reference ? "reference" : ""}` },
+    h("span", {}, label),
+    h("div", { class: "comparison-track", "aria-hidden": "true" },
+      h("span", { class: "comparison-fill", style: `width:${value * 100}%` })),
+    h("strong", {}, fmt.num(value, 3)));
+  return h("div", {},
+    h("div", { class: "quality-bars", "aria-label": t("results.quality_aria") },
+      row(t("results.your_model"), score),
+      baseline != null ? row(t("results.reference_model"), baseline, true) : null),
+    h("p", { class: "small muted" }, t("results.quality_note", { max: fmt.num(1, 3) })),
+    grouped != null && score - grouped > 0.05 ? h("p", { class: "quality-note" },
+      t("dash.grouped_drop", { score: fmt.num(grouped, 3) })) : null);
 }
