@@ -86,6 +86,16 @@ Kein LLM: Orchestrator, Profiling, Folds, Pipeline-Bau, Training, Tuning, Metrik
   Summe + Kosten im Abschlussbericht und in der Model Card.
 - **Kontext klein:** Das LLM sieht nie Rohdaten, nur `task_spec` / `profile.json` / Ergebnis-JSONs.
 
+### Austauschbarkeit der Modelle
+
+Alles ohne Code-Änderung, nur über Konfiguration:
+
+- **LLM-Modelle** pro Agent in `config.yaml` (`llm: {requirements: claude-haiku-5-5, features: claude-opus-5-5, …}`);
+  alle Aufrufe laufen über eine Funktion `call_llm()`, damit auch andere Anbieter (z. B. via OpenCode) möglich sind.
+- **ML-Modelle** in `model_catalog.yaml` (eine Zeile pro Modell: Klasse, Kosten, Erklärbarkeit, …).
+  Standard: Der Workflow wählt automatisch (Vorfilter + Screening). Manuell: Modell hinzufügen = Zeile ergänzen;
+  erzwingen / ausschließen per Prompt oder `config.yaml` (z. B. `models: {only: [lightgbm]}`).
+
 ## Artefakt-Kette (Verträge zwischen den Phasen)
 
 | Phase | Wer | Input | Output |
@@ -116,7 +126,7 @@ Alle Gates laufen im **Auto-Modus** ohne User-Bestätigung.
 | # | Schritt | Was | Werkzeug |
 | --- | --- | --- | --- |
 | 1 | Aufgabe aufnehmen | Use Case in natürlicher Sprache | LLM |
-| 2 | Unterlagen lesen | README, Brief, Data Dictionary + nur Spaltennamen der Daten | Datei-Reader · `pd.read_csv(nrows=0)` |
+| 2 | Unterlagen lesen | README, Brief, Data Dictionary + nur Kopfzeile der CSV (Spaltennamen, keine Werte) | Datei-Reader · `pd.read_csv(nrows=0)` |
 | 3 | Problem einordnen | Task-Typ, Zielspalte, ID-Spalte, Metrik, Baseline, Output-Format | LLM + Regeln |
 | 4 | Rahmenbedingungen | Budget (Zeit, Tokens), Hardware, Erklärbarkeit | Defaults in `config` |
 | 5 | Modell-Vorfilter *(harte Constraints)* | Modelle streichen, die Vorgaben verletzen: Task-Typ, Erklärbarkeit, nur CPU, Modellgröße / Latenz, Wahrscheinlichkeiten nötig | Regeln gegen `model_catalog.yaml` |
@@ -130,7 +140,7 @@ LLM sieht nur Unterlagen + Spaltennamen, keine Datenwerte. ✅ **G1**
 
 | # | Schritt | Was | Werkzeug |
 | --- | --- | --- | --- |
-| 0 | Scope *(schlank)* | Größe vs. Budget → volle Daten oder stratifizierte Stichprobe; seltene Klassen bleiben vollständig | pandas `memory_usage` · Regel |
+| 0 | Scope *(schlank)* | Größe vs. Zeit- und Speicherbudget (aus `task_spec.budget`) → volle Daten oder stratifizierte Stichprobe; seltene Klassen bleiben vollständig | pandas `memory_usage` · Regel |
 | 1 | Beschreiben | Typen, Fehlwerte, Kardinalität; **Rollen**: ID nur bei nahezu eindeutigen Werten (`nunique ≈ Zeilen`) oder laut Doku | pandas (`dtypes`, `isna`, `nunique`, `to_datetime(errors="coerce")`) |
 | 2 | Ziel analysieren | Klassenanteile → Imbalance, Metrik-Empfehlung | pandas `value_counts(normalize=True)` |
 | 3 | Ballast finden | konstante und identische Spalten, exakte Duplikat-Zeilen – **nur markieren, nicht entfernen** | pandas (`nunique`, `hash_pandas_object`) |
@@ -145,12 +155,16 @@ LLM sieht nur Unterlagen + Spaltennamen, keine Datenwerte. ✅ **G1**
 
 | # | Schritt | Was | Werkzeug |
 | --- | --- | --- | --- |
-| 1 | Input lesen + Folds | `profile.json` + `task_spec` laden, `folds.json` aus `cv_strategy` (Seed 42) | pydantic · `StratifiedKFold` |
+| 1 | Input lesen + Folds | `profile.json` + `task_spec` laden, `folds.json` nach `cv_strategy` aus `profile.json` (bei uns `StratifiedKFold`, 5 Folds, Seed 42) | pydantic · sklearn |
 | 2 | Bereinigen *(ohne Target)* | echte IDs + konstante Spalten raus, Typen casten + verkleinern; **Duplikate bleiben** (gleiche Gewichtung wie im Test) | pandas · feature-engine |
 | 3 | Feature-Generatoren *(ohne Target)* | **generisch** für jeden Datensatz: alle paarweisen Datumsdifferenzen, Fehlt-Flags je Spalte mit Fehlwerten, Sonderwert-Flags (z. B. `2099-12-31`), Gleichheits-Flags für Spalten mit gleichem Wertevorrat, Frequency-Encoding | getestete Generator-Funktionen |
 | 3b | LLM-Hypothesen | Feature-Agent liefert nur eine **JSON-Spezifikation** (z. B. `date_diff(a,b)`, `eq_flag(a,b)`), die getesteter Code ausführt; je per Ablation geprüft | Opus 5.5 · pydantic |
 | 4 | Fehlwerte + Encoding *(pro Fold)* | Bäume: Kategorien + NaN nativ · Linear: `SimpleImputer(add_indicator)`, OneHot / `TargetEncoder`, Scaler | sklearn |
 | 5 | Pipeline bauen + testen | 2 Varianten (`tree` / `linear`), feste Leakage- und Unit-Tests | sklearn `Pipeline`, `ColumnTransformer` · pytest |
+
+**Immer vs. bedingt:** Schritte 1, 2, 5 laufen immer. Schritt 3: jeder Generator nur, wenn passende Spalten existieren
+(z. B. Datumsdifferenzen erst ab 2 Datumsspalten). 3b: ein LLM-Aufruf, behalten wird nur, was in der Ablation besser ist.
+Schritt 4: hängt vom Modell ab – Bäume brauchen fast nichts, Imputer/Encoder nur für die lineare Variante.
 
 **Output:** `pipeline.yaml` (unfitted) · `feature_set.json` (Features + Herkunft + Ablation) · `folds.json`.
 Ohne Target: einmal anwenden · mit Target / gelernt: pro Fold fitten. ✅ **G3**
