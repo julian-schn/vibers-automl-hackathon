@@ -1,0 +1,82 @@
+# Backend API — frontend handoff
+
+FastAPI backend for the CRISP-DM AutoML workflow (see `docs/scaffold.excalidraw`).
+Contract: [`openapi.json`](./openapi.json) (regenerate with `python scripts/export_openapi.py`).
+Interactive docs while the server runs: <http://localhost:8000/docs>.
+
+## Run it
+
+```bash
+uv venv --python 3.12 .venv && uv pip install --python .venv -r requirements.txt
+.venv/bin/uvicorn src.api.main:app --reload          # http://localhost:8000
+```
+
+CORS allows `http://localhost:3000` and `http://localhost:5173` by default
+(override: `AUTOML_CORS_ORIGINS='["http://localhost:4200"]'`).
+No API key needed: every agent has a deterministic fallback.
+
+Generate a typed client, e.g. `npx openapi-typescript docs/api/openapi.json -o src/api.d.ts`.
+
+## User flow → endpoints
+
+```text
+ 1. upload CSV               POST /datasets                  (multipart "file")  -> dataset_id
+    (optional test CSV)      POST /datasets                                       -> test_dataset_id
+ 2. describe use case        POST /runs {dataset_id, prompt, test_dataset_id?, budget_preset}
+ 3. watch progress           GET  /runs/{id}/events          (SSE)
+ 4. G1: confirm task         GET  /runs/{id}/task-spec       -> show + let user edit
+                             PUT  /runs/{id}/task-spec       (optional edit)
+                             POST /runs/{id}/gates/G1/approve {approved, comment}
+ 5. G2: confirm profile      GET  /runs/{id}/profile         -> column types, drops, CV strategy
+                             POST /runs/{id}/gates/G2/approve
+ 6. training (automatic)     events: experiment_logged, gate_passed/failed (G3-G5)
+ 7. results                  GET  /runs/{id}/experiments, /runs/{id}/evaluation (confusion matrix)
+                             GET  /runs/{id}/submission      (CSV download, if test set given)
+ 8. use the model            POST /models/{model_id}/predict  {rows:[{...}], top_k, explain}
+                             POST /models/{model_id}/predict/batch  (CSV in, CSV out)
+```
+
+`budget_preset: "quick"` (default) finishes in ~45 s on the full train set — use it while developing.
+`"full"` is the submission-quality run.
+
+Rejecting a gate (`approved: false`) re-runs that phase. For G1 the `comment` is appended to
+the prompt; editing the task_spec via `PUT` first makes the edit stick.
+
+## Run state
+
+`GET /runs/{id}` returns `status` (`queued | running | awaiting_approval | completed | failed`),
+`phase` (`business_understanding … deployment`), `gates[]` (G1–G5 with `status`, `reason`,
+`human`), `best_metrics`, `model_id`, `token_usage` (per agent), `error`.
+
+G4 (beats baseline) is a *soft* gate: a failed G4 is shown but the run still deploys.
+
+## SSE events
+
+`GET /runs/{id}/events` sends `event: <type>`, `id: <n>`, `data: <Event JSON>`:
+
+| type | when | `data` highlights |
+|---|---|---|
+| `phase_started` | entering a CRISP-DM phase | — |
+| `step` | agent/tool progress | `agent`, `llm` (`fallback` or model name) |
+| `gate_pending` | waiting for user (G1/G2) | `gate`, `task_spec` or `cv_strategy` summary |
+| `gate_passed` / `gate_failed` | gate decided | `gate`, `hard` |
+| `experiment_logged` | one CV experiment done | full `Experiment` |
+| `run_completed` | done | `model_id`, `metrics`, `token_usage` |
+| `error` | run failed | — |
+
+The stream **closes** when the run completes, fails or pauses at a gate. After approving,
+reconnect (`EventSource` does this automatically and sends `Last-Event-ID`; you can also pass
+`?after=<id>`). `GET /runs/{id}/events/log` returns the same events as plain JSON.
+
+## LLM providers
+
+`configs/agents.yaml` sets base URL, model and key env var **per agent**; any OpenAI-compatible
+endpoint works (OpenAI, OpenRouter, Anthropic compat layer, Ollama, vLLM).
+`GET /agents` shows which agents are live (`mode: "llm"`) or on fallback.
+
+## Storage
+
+Everything lives under `outputs/` (gitignored): `datasets/<id>/`, `runs/<id>/`
+(`task_spec.yaml`, `profile.json`, `feature_plan.json`, `folds.json`, `experiments.jsonl`,
+`cv_report.json`, `submission.csv`, `events.jsonl`), `models/<id>/`.
+Override with `AUTOML_OUTPUTS_DIR`.
