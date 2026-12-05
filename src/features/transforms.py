@@ -50,6 +50,7 @@ class TabularFeatures(BaseEstimator, TransformerMixin):
             out[c] = pd.to_numeric(X[c], errors="coerce") if c in X else pd.Series(np.nan, index=X.index)
         for c in self.cat_cols_:
             s = X[c].astype("string") if c in X else pd.Series(pd.NA, index=X.index, dtype="string")
+            s = s.where(s.isin(self.categories_[c]))  # unseen levels -> missing
             out[c] = pd.Categorical(s, categories=self.categories_[c])
         parsed = {c: pd.to_datetime(X[c], errors="coerce") if c in X else pd.Series(pd.NaT, index=X.index)
                   for c in self.dates_}
