@@ -33,3 +33,12 @@ class CVReport(BaseModel):
     checks: dict[str, bool] = Field(default_factory=dict)
     robustness: dict[str, Any] | None = Field(
         None, description="best config re-scored on grouped folds: {group_column, n_splits, metrics}")
+    fpr: dict[str, Any] | None = Field(
+        None, description="false positive rate FP/(FP+TN): {per_class: {label: fpr}, macro}")
+    fold_spread: dict[str, float] | None = Field(None, description="Macro-F1 over CV folds: {mean, std, min, max}")
+    weakest_classes: list[dict[str, Any]] = Field(
+        default_factory=list, description="3 lowest-F1 classes: {label, f1, recall, fpr, support}")
+    baseline_gap: dict[str, float] = Field(
+        default_factory=dict, description="selected minus DecisionTree baseline, per metric")
+    recomputed: dict[str, Any] | None = Field(
+        None, description="validator re-scored the artifacts itself: {matches, max_abs_diff}")
