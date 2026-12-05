@@ -66,6 +66,15 @@ stratified sample: a preset's `sample_rows` and `max_memory_mb` (`configs/base.y
 budget, and classes under 30 rows are never sampled down. An ID is an integer or text column
 where at least 99 % of rows hold a distinct value; unique floats count as measurements.
 
+Data preparation (Phase 3) removes only IDs and truly constant columns; near-constant and
+identical columns stay. `GET /runs/{id}/feature-plan` returns the switches for the generic
+generators in `src/features/generators.py`: pairwise date differences, far-future date flags,
+missing flags, `equality_flags` (column pairs with a shared vocabulary whose equality varies,
+e.g. ordered vs delivered quantity) and `frequency_encoding` (share of rows per level for
+categoricals with ≥ 3 levels). Which pairs and frequencies are used is learned inside each CV
+fold; unseen levels get frequency 0. A column with one value plus gaps counts as near-constant,
+not constant, so it is kept (its missing flag carries the signal).
+
 `budget_preset: "quick"` (default) finishes in ~45 s on the full train set — use it while developing.
 `"full"` is the submission-quality run.
 
