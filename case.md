@@ -1,0 +1,11 @@
+- Case partner: Capgemini · Marc Pfitzenmaier
+- Problem: Enterprise teams regularly face high-volume tabular classification tasks. For repeatable classification at scale, classical ML models are cheaper, faster and more predictable than LLMs, with more control over data residency. But turning database tables into deployable models still requires data-science expertise and slow manual setup.
+- Challenge: Build a multi-agent workflow that turns any tabular dataset into a validated, locally deployable ML classifier. Your agents should autonomously profile the data, select and tune optimized models, evaluate the model, and generate a clean, tested Python project. Find the best orchestration, prompts and tool use to maximize model quality while minimizing human intervention, runtime and token cost, and stay reusable when the input data changes.
+- What you get: a curated tabular dataset for training and testing
+- Tools: any AI harness (OpenCode access provided), publicly available AI skills, Python, and any free open-source ML libraries (e.g. scikit-learn, Optuna, MLflow)
+- Judging criteria:
+    - 30 % Output & model quality (e.g. macro-F1, balanced accuracy, false-positive rate)
+    - 25 % Workflow reusability & autonomy (results for new data, required human oversight)
+    - 20 % Workflow reliability & runtime (consistent, fast executions without failures)
+    - 15 % Workflow cost efficiency (LLM token and compute cost)
+    - 10 % Pitch
