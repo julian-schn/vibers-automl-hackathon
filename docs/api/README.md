@@ -171,6 +171,17 @@ a runnable inference project for the deployed model.
 
 Template: `templates/project/` (placeholders `{{target}}`, `{{run_id}}`, …). Code: `src/deploy/packager.py`.
 
+### Phase 6: downloads
+
+| Endpoint | Returns |
+|---|---|
+| `GET /runs/{id}/model-card` | `model_card.md` as `text/markdown` (#34) |
+| `GET /runs/{id}/project` | `project.zip` as `application/zip`: predict CLI, model, schema, tests (#35) |
+
+Both answer **409** "not produced yet" until deployment has run, like every other run artifact.
+The frontend shows "Download project (zip)", "Download model card" and the card text in the
+"Use the model" section once the card exists.
+
 ### Hard budget
 
 `task_spec.budget.max_minutes` and `max_tokens` are hard limits for one run. Defaults come from
