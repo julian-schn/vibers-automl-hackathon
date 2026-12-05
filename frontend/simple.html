@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AutoML – Einfache Ansicht</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="css/simple.css">
+  <script type="module" src="js/simple.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Zum Inhalt springen</a>
+  <header class="top">
+    <div class="wrap top-row">
+      <h1>Vorhersage-Assistent</h1>
+      <a class="link" href="./">Experten-Ansicht</a>
+    </div>
+  </header>
+
+  <main id="main" class="wrap">
+    <p class="lead">Laden Sie eine Tabelle hoch. Das System lernt daraus, ordnet neue Fälle automatisch zu
+      und sagt Ihnen, wie verlässlich das Ergebnis ist.</p>
+
+    <ol class="steps" aria-label="Ablauf">
+      <li data-step="1" aria-current="step"><span>1</span> Daten</li>
+      <li data-step="2"><span>2</span> Training</li>
+      <li data-step="3"><span>3</span> Ergebnis</li>
+    </ol>
+
+    <!-- Step 1: data -->
+    <section id="s-data" class="card" aria-labelledby="h-data">
+      <h2 id="h-data">1 · Daten hochladen</h2>
+      <form id="start-form" novalidate>
+        <div class="field">
+          <label for="train">Tabelle mit bekannten Antworten <span class="req">(Pflicht)</span></label>
+          <p class="hint" id="train-hint">CSV-Datei. Eine Spalte enthält die richtige Antwort, die das System lernen soll.</p>
+          <input id="train" type="file" accept=".csv,text/csv" required aria-describedby="train-hint">
+        </div>
+        <div class="field">
+          <label for="test">Neue Fälle, die zugeordnet werden sollen <span class="opt">(optional)</span></label>
+          <p class="hint" id="test-hint">Gleiche Spalten, aber ohne die Antwortspalte. Daraus entsteht eine Datei mit Vorhersagen.</p>
+          <input id="test" type="file" accept=".csv,text/csv" aria-describedby="test-hint">
+        </div>
+        <div class="field">
+          <label for="prompt">Was soll vorhergesagt werden?</label>
+          <p class="hint" id="prompt-hint">Ein Satz genügt. Nennen Sie am besten den Namen der Antwortspalte.</p>
+          <input id="prompt" type="text" placeholder="z. B. Sage für jede Zeile den richtigen contact vorher." aria-describedby="prompt-hint">
+        </div>
+        <fieldset class="field">
+          <legend>Wie gründlich?</legend>
+          <label class="choice"><input type="radio" name="preset" value="quick" checked>
+            <span><strong>Schnell</strong> – etwa 1 Minute, auf einer Stichprobe</span></label>
+          <label class="choice"><input type="radio" name="preset" value="full">
+            <span><strong>Gründlich</strong> – etwa 10 Minuten, mit allen Daten</span></label>
+        </fieldset>
+        <p id="form-error" class="error" role="alert" hidden></p>
+        <button id="start" type="submit" class="primary">Training starten</button>
+      </form>
+    </section>
+
+    <!-- Step 2: progress -->
+    <section id="s-progress" class="card" aria-labelledby="h-progress" hidden>
+      <h2 id="h-progress">2 · Das System arbeitet</h2>
+      <p class="hint">Sie müssen nichts tun. Die Seite aktualisiert sich von selbst.</p>
+      <ol id="phases" class="phases" aria-live="polite"></ol>
+      <p id="elapsed" class="muted"></p>
+    </section>
+
+    <!-- Step 3: result -->
+    <section id="s-result" class="card" aria-labelledby="h-result" hidden>
+      <h2 id="h-result">3 · Ergebnis</h2>
+      <div id="verdict" class="verdict" role="status"></div>
+      <div id="tiles" class="tiles"></div>
+      <div id="hardest"></div>
+      <div id="downloads" class="downloads"></div>
+      <details id="expert" class="expert">
+        <summary>Für Fachleute</summary>
+        <div id="expert-body"></div>
+      </details>
+      <button id="again" type="button" class="secondary">Neues Training starten</button>
+    </section>
+
+    <section class="card" aria-labelledby="h-recent">
+      <h2 id="h-recent">Letzte Trainings</h2>
+      <ul id="recent" class="recent"></ul>
+    </section>
+  </main>
+</body>
+</html>
