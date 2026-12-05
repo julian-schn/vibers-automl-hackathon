@@ -109,8 +109,10 @@ Rules:
 - `data/train.csv` and `data/test_features.csv` are read-only. Never overwrite them.
 - Fit every transform (encoders, imputers, scalers, target encoding) **inside** the CV fold.
   Never on the full train set before splitting, never on test.
-- The split is group-aware: related SKU-wave records must stay together. Use
-  `StratifiedGroupKFold` grouped on `assortment_wave_id` unless the team agrees otherwise.
+- The main split is `StratifiedKFold` (5 folds, seed 42), decided by the team on 2026-12-05:
+  every test wave also appears in train, and CONTACT_01/CONTACT_04 each sit in a single wave,
+  so grouping on `assortment_wave_id` would hide them. Run a `StratifiedGroupKFold` on
+  `assortment_wave_id` only as a robustness check. See `docs/pipeline.md`.
 - Missingness is signal here: add missing-indicator features before imputing.
 - Use a fixed seed (`42`) everywhere randomness exists.
 
