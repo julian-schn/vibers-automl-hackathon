@@ -149,7 +149,29 @@ the task_spec at G1 overrides them.
   (`max_tokens` of that agent in `configs/agents.yaml`); it uses its rule-based fallback instead.
 - Every budget hit is a `decision` event from `orchestrator` with `source: "rules"`.
 
-G4 (beats baseline) is a *soft* gate: a failed G4 is shown but the run still deploys.
+G4 (best CV Macro-F1 **≥** DecisionTree baseline, same folds) is a *soft* gate: a failed G4 is
+shown but the run still deploys.
+
+### Phase 4 screening (#15)
+
+Modeling no longer runs three fixed LightGBM configs. It runs the two brief baselines (Dummy,
+DecisionTree) and then every model in `task_spec.candidate_models`, cheap → expensive by catalog
+`speed`, with default params (`src/models/portfolio.py`). The top 2 by CV Macro-F1 are stored for
+tuning; the best one is deployed.
+
+- `experiments.jsonl` / `GET /runs/{id}/experiments`: baselines are entries too. New optional
+  fields per entry: `model`, `variant` (`tree | linear | baseline`), `kind` (`baseline | candidate`),
+  `fold_macro_f1[]`, `tokens`. Older files without them still load. `kept` means "best candidate
+  so far" and is always `false` for baselines.
+- `best_model.json` gains `model`, `variant`, `top[]` and `baselines`; deployment refits that
+  model on its variant. Model `meta.json` gains `model_name` and `variant`; `drivers` is empty for
+  models without importances.
+- Presets: `candidates` is replaced by `max_models` (`null` = screen all candidates) and
+  `catboost_iterations` (CatBoost with 16 classes is the slow one; capped separately).
+- Variants: `categorical: true` models (LightGBM, CatBoost) use `tree`; LogisticRegression and
+  ExtraTrees use `linear` (sklearn trees need numeric input).
+- A candidate that raises is logged as a discard decision and skipped; one scoring below the
+  Dummy baseline carries the reason in `comment`.
 
 ## SSE events
 

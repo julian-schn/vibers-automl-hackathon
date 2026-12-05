@@ -1591,6 +1591,50 @@
             "type": "string",
             "title": "Comment",
             "default": ""
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model",
+            "description": "catalog model name, or dummy / decision_tree for baselines"
+          },
+          "variant": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variant",
+            "description": "pipeline variant: tree | linear | baseline"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind",
+            "description": "baseline | candidate",
+            "default": "candidate"
+          },
+          "fold_macro_f1": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Fold Macro F1",
+            "description": "Macro-F1 per CV fold"
+          },
+          "tokens": {
+            "type": "integer",
+            "title": "Tokens",
+            "description": "LLM tokens spent on this experiment (0 without an LLM step)",
+            "default": 0
           }
         },
         "type": "object",
