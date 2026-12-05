@@ -1,0 +1,30 @@
+# Per-agent LLM provider config. Any OpenAI-compatible /chat/completions endpoint works:
+#   OpenAI      base_url: https://api.openai.com/v1
+#   OpenRouter  base_url: https://openrouter.ai/api/v1
+#   Anthropic   base_url: https://api.anthropic.com/v1/      (OpenAI SDK compatibility layer)
+#   Ollama      base_url: http://localhost:11434/v1           (api_key_env: null)
+#   vLLM / LM Studio / OpenCode gateways: their /v1 URL
+#
+# An agent whose api_key_env is set but missing from the environment runs its
+# deterministic fallback instead (logged as llm=fallback). enabled: false forces that.
+defaults:
+  base_url: https://api.openai.com/v1
+  model: gpt-4o-mini
+  api_key_env: OPENAI_API_KEY
+  temperature: 0.0
+  max_tokens: 1500
+  timeout_s: 60
+  enabled: true
+
+agents:
+  business: {}            # prompt + column names -> task_spec
+  profiler: {}            # profile stats -> hypotheses
+  feature: {enabled: false}
+  experimenter: {enabled: false}
+  validator: {enabled: false}
+  translator: {}          # prediction -> plain-language explanation
+  # example override:
+  # translator:
+  #   base_url: http://localhost:11434/v1
+  #   model: llama3.1
+  #   api_key_env: null
