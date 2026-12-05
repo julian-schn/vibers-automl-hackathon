@@ -926,11 +926,11 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "Input does not match the model's schema.py (`detail.errors`)",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/InputCheckError"
                 }
               }
             }
@@ -971,11 +971,11 @@
             "description": "Successful Response"
           },
           "422": {
-            "description": "Validation Error",
+            "description": "Input does not match the model's schema.py (`detail.errors`)",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/InputCheckError"
                 }
               }
             }
@@ -1964,6 +1964,47 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "InputCheckError": {
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/InputProblems"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "InputCheckError"
+      },
+      "InputProblems": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "errors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Errors"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message",
+          "errors",
+          "warnings"
+        ],
+        "title": "InputProblems"
       },
       "LeakageFinding": {
         "properties": {
