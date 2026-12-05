@@ -11,6 +11,10 @@ uv venv --python 3.12 .venv && uv pip install --python .venv -r requirements.txt
 .venv/bin/uvicorn src.api.main:app --reload          # http://localhost:8000
 ```
 
+A lean reference frontend (vanilla JS, no build) is served at <http://localhost:8000/ui/>
+from `frontend/`. Run without `--reload` while training: a reload restarts the worker
+(interrupted runs resume on startup, but lose the in-flight phase).
+
 CORS allows `http://localhost:3000` and `http://localhost:5173` by default
 (override: `AUTOML_CORS_ORIGINS='["http://localhost:4200"]'`).
 No API key needed: every agent has a deterministic fallback.
