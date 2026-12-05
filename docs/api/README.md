@@ -232,6 +232,23 @@ in the run folder; it has no endpoint of its own.
 - `decision.context` reads the #30 fields of `cv_report.json` (`fpr.macro`, `fold_spread`,
   `weakest_classes`, `baseline_gap`, `robustness`) when they are present; `null` = not measured.
 
+### Phase 6: model card (#34)
+
+Every deployment writes `outputs/runs/<id>/model_card.md` (contract for #35/#36) and a copy at
+`outputs/models/<model_id>/model_card.md`. No endpoint of its own; the download endpoints in #36
+serve it. It is written after the submission check, so a run whose submission fails has no card.
+
+- Numbers come from the run artifacts (`task_spec.yaml`, `best_model.json`, `cv_report.json`,
+  `decision.json`, `run_state.json`) through `templates/model_card.md` (plain `str.format`). A missing
+  field, e.g. FPR or Go / No-Go on a run from before #30/#31, reads `not measured` instead of failing.
+- The `model_card` agent in `configs/agents.yaml` writes only the 3-sentence summary and the limits
+  section (JSON `{summary, limits[]}`); without an LLM, or under `AUTOML_NO_LLM=1`, both come from
+  template rules. It shows up in `GET /agents` and as one `decision` event.
+- Cost: add `price_input_per_mtok` / `price_output_per_mtok` (USD per million tokens) to an agent or
+  to `defaults` in `configs/agents.yaml`. Without them the card says `no price configured`.
+- Gotcha: the deployment phase's own runtime is still running when the card is written, so its
+  entry under "Runtime per phase" is partial or missing.
+
 ## SSE events
 
 `GET /runs/{id}/events` sends `event: <type>`, `id: <n>`, `data: <Event JSON>`:
