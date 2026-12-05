@@ -478,6 +478,7 @@ class Orchestrator:
             self._step("submission written", checks)
             if not all(checks.values()):
                 raise RuntimeError(f"submission invalid: {checks}")
+        if (self.dir / "schema.py").exists(): (mdir / "schema.py").write_bytes((self.dir / "schema.py").read_bytes())  # noqa: E701  input check (#33)
 
         self.run.status = RunStatus.completed
         self._emit("run_completed", "done", {"model_id": model_id, "metrics": self.run.best_metrics,
