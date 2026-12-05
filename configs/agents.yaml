@@ -24,6 +24,7 @@ agents:
   feature: {}             # profile view -> feature ops (JSON), kept only if the ablation improves Macro-F1
   experimenter: {enabled: false}
   validator: {enabled: false}
+  run_summary: {max_tokens: 220, timeout_s: 8, max_retries: 0}
   translator: {}          # prediction -> plain-language explanation
   # example override:
   # translator:

@@ -1,5 +1,7 @@
 import asyncio
+import csv
 import json
+from itertools import islice
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
@@ -7,6 +9,7 @@ from fastapi.responses import FileResponse, PlainTextResponse
 from sse_starlette.sse import EventSourceResponse
 
 from src import jobs, store
+from src.agents.run_summary import RunSummary, summarize_run
 from src.api.deps import not_found
 from src.orchestrator import create_run, decide_gate
 from src.schemas.experiment import CVReport, Experiment
@@ -152,3 +155,18 @@ def feature_plan(run_id: str):
 def submission(run_id: str):
     return FileResponse(_artifact(run_id, "submission.csv"), media_type="text/csv",
                         filename=f"{run_id}_submission.csv")
+
+
+@router.post("/{run_id}/summary", response_model=RunSummary, summary="Explain the completed run in plain English")
+def summary(run_id: str):
+    run = _run(run_id)
+    if run.status != RunStatus.completed:
+        raise HTTPException(409, "Run is still in progress" if run.status != RunStatus.failed else "Run failed")
+    return summarize_run(run)
+
+
+@router.get("/{run_id}/submission/preview", summary="Preview up to five saved predictions")
+def submission_preview(run_id: str):
+    with _artifact(run_id, "submission.csv").open(newline="", encoding="utf-8") as file:
+        reader = csv.DictReader(file)
+        return {"columns": reader.fieldnames or [], "rows": list(islice(reader, 5))}

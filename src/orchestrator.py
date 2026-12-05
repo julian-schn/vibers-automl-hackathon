@@ -150,6 +150,8 @@ class Orchestrator:
         self.run.phase = phase
         self.ctx.meter.phase = phase.value
         self.run.status = RunStatus.running
+        self.run.tokens_by_phase = self.ctx.meter.snapshot()
+        self.run.token_usage = dict(self.ctx.meter.usage)
         store.save_run(self.run)
         self._emit("phase_started", phase.value)
 

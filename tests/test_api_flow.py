@@ -68,6 +68,13 @@ def test_end_to_end_with_gates(tiny_df, outputs):
     assert client.get(f"/runs/{rid}/evaluation").json()["confusion_matrix"]
     sub = client.get(f"/runs/{rid}/submission").text.strip().splitlines()
     assert sub[0] == "row_id,label" and len(sub) == len(tiny_df) + 1
+    preview = client.get(f"/runs/{rid}/submission/preview").json()
+    assert preview["columns"] == ["row_id", "label"]
+    assert len(preview["rows"]) == 5
+    assert preview["rows"][0]["row_id"] == "TR_000000"
+    assert client.post(f"/runs/{rid}/summary").json() == {
+        "source": "disabled", "text": None, "model": None, "tokens": 0,
+    }
 
     pred = client.post(f"/models/{run['model_id']}/predict",
                        json={"rows": _records(tiny_df.drop(columns=["label"]).head(2))}).json()
