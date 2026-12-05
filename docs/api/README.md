@@ -11,6 +11,15 @@ uv venv --python 3.12 .venv && uv pip install --python .venv -r requirements.txt
 .venv/bin/uvicorn src.api.main:app --reload          # http://localhost:8000
 ```
 
+Without the server (no LLM calls, gates auto-approved):
+
+```bash
+.venv/bin/python run_pipeline.py --preset quick        # or full; writes outputs/submission.csv
+.venv/bin/python -m src.predict --model-id mdl_xxx --input data/test_features.csv --out outputs/submission.csv
+```
+
+`run_pipeline.py` strips `*_API_KEY` env vars on purpose so the result is deterministic.
+
 A lean reference frontend (vanilla JS, no build) is served at <http://localhost:8000/ui/>
 from `frontend/`. Run without `--reload` while training: a reload restarts the worker
 (interrupted runs resume on startup, but lose the in-flight phase).
