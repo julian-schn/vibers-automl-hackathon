@@ -154,6 +154,23 @@ The validator re-scores `oof_proba.npy` + `best_model.json` (class weights appli
 
 `evaluation_report.md` in the run folder is the human-readable version.
 
+### Phase 6: project packager
+
+After the submission check, every run writes `project/` and `project.zip` into its run folder:
+a runnable inference project for the deployed model.
+
+| File | What |
+|---|---|
+| `predict.py` | CLI `python predict.py --input rows.csv --out predictions.csv` (schema check first, `--no-check` skips it) and `predict(df)` |
+| `model/model.joblib`, `model/meta.json` | fitted pipeline and its metadata (classes, input columns, class weights) |
+| `schema.py` | pandera schema of the input columns (from Phase 2) |
+| `model_card.md` | copied if the run has one (#34) |
+| `src/` | only the AutoML modules the pickled pipeline imports (found from the pickle) |
+| `requirements.txt` | pinned, inference only (no FastAPI, no LLM client) |
+| `tests/` | 5 fixed tests: CLI smoke, schema, output format, reproducibility, missing column; with 25 sample rows and their expected labels |
+
+Template: `templates/project/` (placeholders `{{target}}`, `{{run_id}}`, …). Code: `src/deploy/packager.py`.
+
 ### Hard budget
 
 `task_spec.budget.max_minutes` and `max_tokens` are hard limits for one run. Defaults come from
@@ -333,5 +350,5 @@ in `agents.local.yaml` is ignored.
 
 Everything lives under `outputs/` (gitignored): `datasets/<id>/`, `runs/<id>/`
 (`task_spec.yaml`, `profile.json`, `feature_plan.json`, `folds.json`, `experiments.jsonl`,
-`cv_report.json`, `evaluation_report.md`, `submission.csv`, `events.jsonl`), `models/<id>/`.
+`cv_report.json`, `evaluation_report.md`, `submission.csv`, `project/`, `project.zip`, `events.jsonl`), `models/<id>/`.
 Override with `AUTOML_OUTPUTS_DIR`.

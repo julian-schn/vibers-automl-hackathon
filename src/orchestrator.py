@@ -26,6 +26,7 @@ from src.deploy.model_card import write_model_card
 from src.llm.client import TokenMeter
 from src.evaluation.decision import decide_go, log_decision, success_criteria
 from src.evaluation.leakage_audit import audit_leakage
+from src.deploy.packager import SAMPLE_ROWS, package_run
 from src.evaluation.report import evaluation_markdown
 from src.evaluation.score import confusion
 from src.models.catalog import DEFAULT_MODEL
@@ -481,6 +482,8 @@ class Orchestrator:
                 raise RuntimeError(f"submission invalid: {checks}")
         if (self.dir / "schema.py").exists(): (mdir / "schema.py").write_bytes((self.dir / "schema.py").read_bytes())  # noqa: E701  input check (#33)
         write_model_card(self.dir, model_id, self.ctx)
+
+        package_run(self.dir, model_id, df.drop(columns=[spec.target]).head(SAMPLE_ROWS))  # #35: project + zip
 
         self.run.status = RunStatus.completed
         self._emit("run_completed", "done", {"model_id": model_id, "metrics": self.run.best_metrics,
