@@ -11,6 +11,10 @@ This package contains an artificially generated tabular dataset designed to refl
 | Task exploration presentation | [docs/presentations/01_task_exploration.html](./docs/presentations/01_task_exploration.html) |
 | Data overview | [reports/data/data_overview.md](./reports/data/data_overview.md) |
 
+## Agentic AutoML prototype
+
+See [Start and demo](./docs/prototype.md) and [Architecture](./docs/architecture.md) for the local AutoML workflow.
+
 ## Package Contents
 
 The directory layout below shows all files provided to hackathon teams.
