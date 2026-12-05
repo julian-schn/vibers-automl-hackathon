@@ -9,7 +9,7 @@ from src.config import get_settings, load_yaml
 from src.llm.client import OpenAICompatClient
 
 # no "profiler": Phase 2 is a script without LLM (docs/pipeline.md)
-AGENTS = ["requirements", "feature", "experimenter", "validator", "translator", "model_card"]
+AGENTS = ["requirements", "feature", "experimenter", "validator", "translator", "run_summary", "model_card"]
 # old agent names still read from configs/agents.local.yaml overrides (issue #9: business -> requirements)
 ALIASES = {"business": "requirements"}
 
@@ -60,6 +60,7 @@ def get_llm(agent: str) -> OpenAICompatClient | None:
         agent=agent, base_url=cfg["base_url"], model=cfg["model"], api_key=api_key,
         temperature=cfg.get("temperature", 0.0), max_tokens=cfg.get("max_tokens", 1500),
         timeout_s=cfg.get("timeout_s", 60), reasoning_effort=cfg.get("reasoning_effort"),
+        max_retries=cfg.get("max_retries", 1),
     )
 
 

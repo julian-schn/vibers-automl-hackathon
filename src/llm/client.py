@@ -61,7 +61,7 @@ class TokenMeter:
 class OpenAICompatClient:
     def __init__(self, agent: str, base_url: str, model: str, api_key: str | None,
                  temperature: float = 0.0, max_tokens: int = 1500, timeout_s: float = 60,
-                 reasoning_effort: str | None = None):
+                 reasoning_effort: str | None = None, max_retries: int = 1):
         self.agent = agent
         self.model = model
         self.base_url = base_url
@@ -71,7 +71,7 @@ class OpenAICompatClient:
         # "none" turns that off where the provider supports it (Ollama, OpenAI)
         self.reasoning_effort = reasoning_effort
         self.transcript: list[dict] = []  # every exchange, for the run's decision log
-        self._client = OpenAI(base_url=base_url, api_key=api_key or "not-needed", timeout=timeout_s, max_retries=1)
+        self._client = OpenAI(base_url=base_url, api_key=api_key or "not-needed", timeout=timeout_s, max_retries=max_retries)
 
     def chat(self, system: str, user: str, meter: TokenMeter | None = None, json_mode: bool = False) -> str:
         kwargs: dict = {"response_format": {"type": "json_object"}} if json_mode else {}

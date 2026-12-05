@@ -57,7 +57,10 @@ export const api = {
   experiments: (id) => request("GET", `/runs/${id}/experiments`),
   evaluation: (id) => optional(`/runs/${id}/evaluation`),
   decision: (id) => optional(`/runs/${id}/decision`),
+  runSummary: (id) => request("POST", `/runs/${id}/summary`),
+  submissionPreview: (id) => optional(`/runs/${id}/submission/preview`),
   submissionUrl: (id) => `/runs/${id}/submission`,
+
   modelCardUrl: (id) => `/runs/${id}/model-card`,
   projectUrl: (id) => `/runs/${id}/project`,
   /** Model card text, or null while it is not produced yet. */
