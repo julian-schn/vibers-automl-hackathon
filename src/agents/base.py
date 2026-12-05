@@ -27,6 +27,19 @@ class AgentContext:
     on_decision: Callable[[AgentDecision], None] = lambda d: None
     seed: int = 42
     llm_log: dict[str, list[dict]] = field(default_factory=dict)
+    # hard budget (task_spec.budget); None = unlimited
+    max_tokens: int | None = None
+    max_seconds: float | None = None
+    elapsed: Callable[[], float] = lambda: 0.0
+
+    def tokens_left(self) -> int | None:
+        return None if self.max_tokens is None else self.max_tokens - self.meter.total
+
+    def over_time(self) -> bool:
+        return self.max_seconds is not None and self.elapsed() >= self.max_seconds
+
+    def time_note(self) -> str:
+        return f"{self.elapsed():.0f}s of {self.max_seconds:.0f}s compute budget used"
 
     def decide(self, agent: str, title: str, decision: str, rationale: list[str] | None = None,
                inputs: dict[str, Any] | None = None, alternatives: list[tuple[str, str]] | None = None,
@@ -50,6 +63,16 @@ def try_llm(agent: str, ctx: AgentContext, fn):
     llm = get_llm(agent)
     if llm is None:
         ctx.emit(f"{agent}: deterministic fallback (no LLM configured)", {"agent": agent, "llm": "fallback"})
+        return None
+    reserve = getattr(llm, "max_tokens", 0) or 0  # a call may use up to this many completion tokens
+    left = ctx.tokens_left()
+    if left is not None and left <= reserve:
+        ctx.emit(f"{agent}: token budget exhausted, using fallback", {"agent": agent, "llm": "budget"})
+        ctx.decide("orchestrator", f"Token budget: {agent} skips its LLM call", "use rule-based fallback",
+                   rationale=[f"{ctx.meter.total:,} of {ctx.max_tokens:,} tokens used, {max(left, 0):,} left",
+                              f"one call may use up to {reserve:,} completion tokens plus the prompt",
+                              "hard budget: never start a call that could exceed it"],
+                   source="rules")
         return None
     try:
         out = fn(llm)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import re
@@ -21,15 +22,40 @@ class LLMError(RuntimeError):
 
 
 class TokenMeter:
-    """Thread-safe per-agent token counter (feeds the run report / cost criterion)."""
+    """Thread-safe token counter keyed by phase and agent (feeds run_state.json / cost criterion).
 
-    def __init__(self) -> None:
+    The orchestrator sets ``phase`` when it enters a phase; ``by_phase`` can be seeded from a
+    stored run so a run resumed after a gate keeps counting.
+    """
+
+    def __init__(self, by_phase: dict[str, dict[str, dict[str, int]]] | None = None) -> None:
         self._lock = threading.Lock()
-        self.usage: Counter[str] = Counter()
+        self.phase = "unknown"
+        self.by_phase: dict[str, dict[str, dict[str, int]]] = copy.deepcopy(by_phase or {})
 
-    def add(self, agent: str, tokens: int) -> None:
+    def add(self, agent: str, prompt: int = 0, completion: int = 0) -> None:
         with self._lock:
-            self.usage[agent] += tokens
+            slot = self.by_phase.setdefault(self.phase, {}).setdefault(agent, {"prompt": 0, "completion": 0})
+            slot["prompt"] += int(prompt)
+            slot["completion"] += int(completion)
+
+    @property
+    def usage(self) -> Counter[str]:
+        """Total tokens per agent over all phases."""
+        with self._lock:
+            out: Counter[str] = Counter()
+            for agents in self.by_phase.values():
+                for agent, t in agents.items():
+                    out[agent] += t["prompt"] + t["completion"]
+            return out
+
+    @property
+    def total(self) -> int:
+        return sum(self.usage.values())
+
+    def snapshot(self) -> dict[str, dict[str, dict[str, int]]]:
+        with self._lock:
+            return copy.deepcopy(self.by_phase)
 
 
 class OpenAICompatClient:
@@ -57,7 +83,7 @@ class OpenAICompatClient:
             **kwargs,
         )
         if meter is not None and resp.usage:
-            meter.add(self.agent, resp.usage.total_tokens)
+            meter.add(self.agent, resp.usage.prompt_tokens or 0, resp.usage.completion_tokens or 0)
         text = resp.choices[0].message.content or ""
         self.transcript.append({"model": self.model, "system": _clip(system), "user": _clip(user),
                                 "response": _clip(text), "tokens": resp.usage.total_tokens if resp.usage else None})
