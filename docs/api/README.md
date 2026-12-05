@@ -91,6 +91,18 @@ categoricals with ≥ 3 levels). Which pairs and frequencies are used is learned
 fold; unseen levels get frequency 0. A column with one value plus gaps counts as near-constant,
 not constant, so it is kept (its missing flag carries the signal).
 
+The `feature` agent (LLM, step 3b) may propose up to 5 extra features as JSON ops:
+`date_diff(a,b)`, `eq_flag(a,b)`, `ratio(a,b)`, `is_value(a,value)` (`src/features/spec.py`). It
+sees only the compact profile, never rows. Ops with unknown columns or wrong types are rejected,
+never executed. Each valid op costs one small CV run (100-tree LightGBM on the run's folds) and is
+kept only if Macro-F1 improves by ≥ 0.002; kept ops land in `feature_plan.extra`. Without an LLM
+(or with `AUTOML_NO_LLM`) nothing extra is added and no ablation runs. Phase 3 writes
+`pipeline.yaml` (unfitted recipe), `feature_set.json` (every feature with its `origin`: raw,
+date_diff, special_value, missing_flag, eq_flag, frequency, llm, plus ablation results) and
+`folds.json`. Gate G3 runs the fixed checks in `src/features/checks.py` (target not a feature,
+every row in a fold, categories learned on the training fold only, no feature equal to the
+target, stable output columns); the tests use the same function.
+
 `budget_preset: "quick"` (default) finishes in ~45 s on the full train set — use it while developing.
 `"full"` is the submission-quality run.
 
