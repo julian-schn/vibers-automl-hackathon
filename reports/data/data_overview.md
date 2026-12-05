@@ -141,7 +141,8 @@ Fehlwerte in Prozent. Werte/Bereich aus `train.csv`.
 | Befund | Wert | Konsequenz |
 |---|---|---|
 | Konstante Spalten: `onboarding_mode_code`, `buyer_review_code`, `catalog_source_channel`, `catalog_approval_type` | je 1 Wert | weglassen (`catalog_approval_type`: nur Fehlt-Flag behalten) |
-| `wave_order_qty` = `units_per_pack` = `total_replenishment_qty` | 99,4 % der Zeilen | zusammenfassen, Abweichung als Flag |
+| `wave_order_qty` = `units_per_pack` | 100 % der Zeilen | redundant, eine Spalte reicht |
+| … = `total_replenishment_qty` | 99,4 % der Zeilen | Abweichung als Flag |
 | `buying_office_id` = `distribution_center_id` | 98,4 % der Zeilen | Flag „Büro ≠ DC“ |
 | `assortment_wave_id` → genau ein `store_delivery_date` | 100 % | redundant zueinander |
 | Mehrheitsklasse je Wave vorhergesagt | 92,3 % Accuracy | stärkstes Einzel-Feature, Encoding nur out-of-fold |
