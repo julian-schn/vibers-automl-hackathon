@@ -400,6 +400,7 @@ class RunView {
     const { profile } = this.data;
     if (!profile) return card("Checkpoint G2", h("p", {}, "Loading profile…"));
     const cv = profile.cv_strategy;
+    const sc = profile.scope, dup = profile.duplicates, ov = profile.quality.test_overlap;
     return card("Checkpoint G2 · confirm data profile",
       h("p", {}, `${fmt.int(profile.n_rows)} rows, ${profile.n_cols} columns, ${profile.target.n_classes} classes `,
         `(largest/smallest class ${fmt.num(profile.target.imbalance_ratio, 0)}×). Details in “Data profile” below.`),
@@ -408,8 +409,17 @@ class RunView {
           h("dd", {}, `${cv.kind}${cv.group_column ? ` on ${cv.group_column}` : ""}, ${cv.n_splits} folds`),
           cv.robustness_group_column ? h("dd", { class: "small" }, `Robustness check: grouped by ${cv.robustness_group_column} (full preset)`) : null,
           h("dd", { class: "small muted" }, cv.reason)),
-        h("div", {}, h("dt", { class: "muted small" }, "Columns dropped"),
-          h("dd", {}, profile.drop.length ? profile.drop.join(", ") : "none"))),
+        h("div", {}, h("dt", { class: "muted small" }, "Columns marked (data preparation removes them)"),
+          (profile.drop_candidates || []).length
+            ? profile.drop_candidates.map((d) => h("dd", { class: "small" }, `${d.column}: ${d.reason.replace("_", "-")}, ${d.detail}`))
+            : h("dd", {}, profile.drop.length ? profile.drop.join(", ") : "none")),
+        sc ? h("div", {}, h("dt", { class: "muted small" }, "Training data"),
+          h("dd", {}, sc.sampled ? `stratified sample of ~${fmt.int(sc.rows_used)} / ${fmt.int(sc.rows_labelled)} rows` : `all ${fmt.int(sc.rows_labelled)} labelled rows`),
+          h("dd", { class: "small muted" }, `${sc.reason} · ${fmt.int(Math.round(sc.memory_mb))} MB`)) : null,
+        h("div", {}, h("dt", { class: "muted small" }, "Duplicate rows (kept)"),
+          h("dd", {}, dup && dup.exact_rows ? `${fmt.int(dup.exact_rows)} repeats in ${fmt.int(dup.groups)} groups, ${fmt.int(dup.conflicting_label_groups)} with conflicting labels` : "none"),
+          ov ? h("dd", { class: "small muted" }, `Test set: ${fmt.pct(ov.rows_in_train, 1)} of ${fmt.int(ov.test_rows)} rows occur exactly in train` +
+            (Object.keys(ov.unseen_share).length ? `; unseen values in ${Object.keys(ov.unseen_share).join(", ")}` : "; no unseen categories")) : null)),
       h("p", { class: "small muted" }, "To make a grouping key the main split, start a new run and set the group column at checkpoint G1."),
       this.decisionControls("G2"));
   }
