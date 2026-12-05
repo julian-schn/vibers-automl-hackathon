@@ -57,6 +57,12 @@ def _mutual_info(X: pd.DataFrame, y: pd.Series, seed: int) -> dict[str, float]:
 
 
 def pick_cv_strategy(df: pd.DataFrame, types: dict[str, str], group_hint: str | None) -> CVStrategy:
+    # TODO(team): decide grouped vs stratified CV before tuning further.
+    # Grouping on assortment_wave_id (AGENTS.md default) scores LightGBM ~0.54 Macro-F1 (quick preset),
+    # plain stratified ~0.84. Every test wave also appears in train, so grouped CV may be too
+    # pessimistic for this test set; CONTACT_01/04 occur in only one wave. Open question on the
+    # whiteboard (docs/scaffold.excalidraw, Evaluation phase). The decision changes every CV
+    # score and the G4 baseline comparison, so make it once and log it in reports/experiments.md.
     if group_hint and group_hint in df.columns:
         return CVStrategy(kind="stratified_group", group_column=group_hint, reason="group column given in task_spec")
     for c, t in types.items():
