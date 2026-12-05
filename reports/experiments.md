@@ -18,3 +18,4 @@ From here on the main CV is StratifiedKFold (5 folds, seed 42) per AGENTS.md sec
 | 2026-12-05 | julian-schn | eval/stratified-main-split | same LightGBM, robustness check on grouped folds (`assortment_wave_id`) | 0.5613 | 0.5895 | drop of 0.41 shows how much the model leans on waves seen in training |
 | 2026-12-05 | julian-schn | eval/stratified-main-split | LightGBM, no class weight | 0.1692 | 0.1695 | still suspect (likely divergence at lr 0.1), see open issue |
 | 2026-12-05 | julian-schn | eval/stratified-main-split | LightGBM balanced, no date intervals | 0.1425 | 0.3118 | still suspect: fold std 0.38 |
+| 2026-12-05 | dreeeez | bu/run-state-budget-tokens | LightGBM balanced, 400 trees (unchanged config), with hard budget + per-phase tracking | 0.9692 | 0.9656 | best on main 0.9690: no score change; `run_pipeline.py --preset full`, 356 s compute (modeling 331 s, deployment 24 s), 0 LLM tokens (`AUTOML_NO_LLM`), budget not hit |
