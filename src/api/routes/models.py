@@ -1,6 +1,6 @@
 import io
 import json
-from typing import Any
+from typing import Any, Literal
 
 import pandas as pd
 from fastapi import APIRouter, File, HTTPException, Response, UploadFile
@@ -79,14 +79,15 @@ def predict(model_id: str, req: PredictRequest, response: Response):
     _check(model_id)
     response.headers.update(_input_check(model_id, pd.DataFrame(req.rows)))
     try:
-        return predict_rows(model_id, req.rows, req.top_k, req.explain, check=False)
+        return predict_rows(model_id, req.rows, req.top_k, req.explain, check=False, lang=req.lang)
     except (ValueError, KeyError) as e:
         raise HTTPException(422, f"could not score rows: {e}")
 
 
 @router.post("/{model_id}/predict/batch", response_class=StreamingResponse,
              summary="Upload a CSV, download id,prediction CSV", responses=_INPUT_RESPONSES)
-async def predict_batch(model_id: str, file: UploadFile = File(...)):
+async def predict_batch(model_id: str, file: UploadFile = File(...), lang: Literal["en", "de"] = "en"):
+    # lang is accepted for symmetry with /predict; the CSV holds ids and labels only, no generated text
     _check(model_id)
     df = pd.read_csv(io.BytesIO(await file.read()), low_memory=False)
     headers = _input_check(model_id, df)

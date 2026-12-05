@@ -21,6 +21,9 @@ If the grouped check is substantially worse, explain that the model struggled mo
 never seen, and state both scores when comparing them. Call the CSV predictions estimates, if mentioned.
 Avoid claiming the score is from the uploaded prediction CSV or guarantees performance in production.
 """
+# German variant: same rules, German output; ML metric names stay as they are
+_SYSTEM_DE = _SYSTEM.replace("in plain English", "in plain German") + (
+    "Answer in German. Keep metric names such as Macro-F1 unchanged.\n")
 
 
 class RunSummary(BaseModel):
@@ -30,8 +33,9 @@ class RunSummary(BaseModel):
     tokens: int | None = None
 
 
-def summarize_run(run: Run) -> RunSummary:
-    path = store.run_dir(run.id) / "summary.json"
+def summarize_run(run: Run, lang: Literal["en", "de"] = "en") -> RunSummary:
+    # one cache file per language; English keeps the original name
+    path = store.run_dir(run.id) / ("summary_de.json" if lang == "de" else "summary.json")
     # The app runs in a single process. Duplicate requests (reload or multiple tabs)
     # share the stored result, including a failed provider attempt.
     with _summary_lock:
@@ -53,7 +57,7 @@ def summarize_run(run: Run) -> RunSummary:
             "prediction_csv_ready": path.with_name("submission.csv").is_file(),
         }
         try:
-            description = llm.chat(_SYSTEM, json.dumps(facts)).strip()
+            description = llm.chat(_SYSTEM_DE if lang == "de" else _SYSTEM, json.dumps(facts)).strip()
             result = RunSummary(source="llm" if description else "unavailable", text=description or None,
                                 model=llm.model, tokens=llm.transcript[-1]["tokens"] if llm.transcript else None)
         except Exception as exc:
