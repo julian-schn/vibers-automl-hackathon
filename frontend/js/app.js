@@ -295,7 +295,30 @@ class RunView {
       run.error ? h("p", { class: "badge bad", role: "alert", style: "margin-top:0.75rem" }, `Error: ${run.error}`) : null,
       tokens.length ? h("p", { class: "small muted", style: "margin-top:0.5rem" },
         `LLM tokens: ${tokens.map(([a, n]) => `${a} ${fmt.int(n)}`).join(" · ")}`) : null,
+      this.budgetTable(run),
     ));
+  }
+
+  /** Compute seconds and LLM tokens per phase from run_state.json (issue #8). */
+  budgetTable(run) {
+    const timings = run.phase_timings || {};
+    const byPhase = run.tokens_by_phase || {};
+    const rows = PHASES.filter(([p]) => p in timings || p in byPhase).map(([p, label]) => {
+      const agents = Object.entries(byPhase[p] || {});
+      const sum = (k) => agents.reduce((s, [, t]) => s + (t[k] || 0), 0);
+      return { label, seconds: timings[p], prompt: sum("prompt"), completion: sum("completion"),
+        agents: agents.map(([a]) => a).join(", ") || "–" };
+    });
+    if (!rows.length) return null;
+    return h("div", { style: "margin-top:0.5rem" },
+      h("h3", {}, "Budget per phase"),
+      table([
+        { key: "label", label: "Phase" },
+        { key: "seconds", label: "Seconds", num: true, render: (r) => (r.seconds === undefined ? "–" : r.seconds.toFixed(1)) },
+        { key: "prompt", label: "Prompt tokens", num: true, render: (r) => fmt.int(r.prompt) },
+        { key: "completion", label: "Completion tokens", num: true, render: (r) => fmt.int(r.completion) },
+        { key: "agents", label: "LLM agents" },
+      ], rows, { caption: "Compute seconds and LLM tokens per phase" }));
   }
 
   elapsedText() {
