@@ -193,12 +193,15 @@ class RunView {
     this.logList = h("ol", { class: "log", role: "log", "aria-live": "polite", "aria-label": "Session log" });
     this.showSteps = h("input", { type: "checkbox", id: "show-steps", checked: true });
     this.showSteps.addEventListener("change", () => this.renderLog(true));
+    this.reasoningList = h("div", { class: "reasoning" });
+    this.agentFilter = h("select", { id: "agent-filter" }, h("option", { value: "" }, "All agents"));
+    this.agentFilter.addEventListener("change", () => this.renderReasoning(true));
   }
 
   async mount() {
     view.append(
       h("div", { class: "card-head" }, h("h1", { tabindex: "-1" }, `Run ${this.id}`)),
-      this.el.progress, this.el.gate, this.logCard(), this.el.profile, this.el.experiments,
+      this.el.progress, this.el.gate, this.reasoningCard(), this.logCard(), this.el.profile, this.el.experiments,
       this.el.evaluation, this.el.predict);
     await this.refresh();
     const past = await api.events(this.id);
@@ -218,7 +221,7 @@ class RunView {
     if (this.es || st === "completed" || st === "failed" || st === "awaiting_approval") return;
     const es = new EventSource(api.eventStreamUrl(this.id, this.lastId));
     this.es = es;
-    const types = ["phase_started", "step", "gate_pending", "gate_passed", "gate_failed", "experiment_logged", "run_completed", "error"];
+    const types = ["phase_started", "step", "decision", "gate_pending", "gate_passed", "gate_failed", "experiment_logged", "run_completed", "error"];
     for (const t of types) {
       es.addEventListener(t, (msg) => {
         const ev = JSON.parse(msg.data);
@@ -596,6 +599,41 @@ class RunView {
     this.events.push(...fresh);
     this.lastId = fresh[fresh.length - 1].id;
     this.renderLog(false, fresh);
+    this.renderReasoning(false, fresh);
+  }
+
+  // ----- agent reasoning -----
+  reasoningCard() {
+    return h("section", { class: "card", "aria-labelledby": "h-reasoning" },
+      h("div", { class: "card-head" }, h("h2", { id: "h-reasoning" }, "Agent reasoning"),
+        h("div", { class: "row" }, h("label", { for: "agent-filter", style: "margin:0" }, "Agent"), this.agentFilter)),
+      h("p", { class: "small muted" },
+        "What each agent looked at, what it decided, why, and what it rejected. ",
+        "Source: “rules” = deterministic logic, “LLM” = model output (prompt and response included), ",
+        "“metrics” = decided by measured scores."),
+      this.reasoningList);
+  }
+
+  renderReasoning(full, fresh) {
+    const list = this.reasoningList;
+    if (full) clear(list);
+    const items = (full ? this.events : fresh).filter((e) => e.type === "decision");
+    for (const e of items) {
+      const d = e.data;
+      if (![...this.agentFilter.options].some((o) => o.value === d.agent)) {
+        this.agentFilter.append(h("option", { value: d.agent }, d.agent));
+      }
+      if (this.agentFilter.value && this.agentFilter.value !== d.agent) continue;
+      const phase = PHASES.find(([p]) => p === e.phase)?.[1] ?? "";
+      let group = list.querySelector(`[data-phase="${e.phase}"]`);
+      if (!group) {
+        group = h("div", { class: "phase-group", dataset: { phase: e.phase || "" } }, h("h3", {}, phase || "Other"));
+        list.append(group);
+      }
+      group.append(decisionItem(d, e));
+    }
+    if (!list.firstChild) list.append(h("p", { class: "empty" }, "No decisions yet."));
+    else list.querySelector(".empty")?.remove();
   }
 
   renderLog(full, fresh) {
@@ -614,6 +652,31 @@ class RunView {
     const done = this.events.some((e) => e.type === "run_completed");
     if (this.subLink) this.subLink.hidden = !(done && this.data.run?.test_dataset_id);
   }
+}
+
+function decisionItem(d, e) {
+  const src = { rules: ["", "⚙", "rules"], llm: ["good", "✦", "LLM"], metrics: ["info", "▤", "metrics"] }[d.source] || ["", "", d.source];
+  const inputs = Object.entries(d.inputs || {});
+  return h("details", { class: "decision-item" },
+    h("summary", {},
+      h("span", { class: "d-agent" }, d.agent),
+      h("span", { class: "d-title" }, d.title),
+      h("span", { class: "d-decision" }, "→ ", d.decision),
+      badge(...src),
+      h("span", { class: "t muted small" }, fmt.time(e.ts))),
+    h("div", { class: "d-body" },
+      d.rationale?.length ? [h("h4", {}, "Why"), h("ul", {}, d.rationale.map((r) => h("li", {}, r)))] : null,
+      d.alternatives?.length ? [h("h4", {}, "Considered and rejected"),
+        h("ul", {}, d.alternatives.map((a) => h("li", {}, h("strong", {}, a.option), ": ", a.why_not)))] : null,
+      inputs.length ? [h("h4", {}, "Inputs"), h("dl", { class: "kv" },
+        inputs.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, typeof v === "object" ? JSON.stringify(v) : String(v))]))] : null,
+      d.llm?.length ? [h("h4", {}, `LLM exchange${d.llm.length > 1 ? "s" : ""}`),
+        d.llm.map((x, i) => h("details", { class: "llm" },
+          h("summary", {}, `#${i + 1} ${x.model}${x.tokens ? ` · ${fmt.int(x.tokens)} tokens` : ""}`),
+          h("h5", {}, "System"), h("pre", {}, x.system),
+          h("h5", {}, "Prompt"), h("pre", {}, x.user),
+          h("h5", {}, "Response"), h("pre", {}, x.response)))] : null,
+    ));
 }
 
 // ---------- router ----------

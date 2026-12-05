@@ -221,3 +221,28 @@ meter { width: 6rem; }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 @media (forced-colors: active) { .chart .mark, .chart .cell { forced-color-adjust: none; } }
+
+/* ---------- agent reasoning ---------- */
+.reasoning { display: grid; gap: 1rem; }
+.phase-group h3 { font-size: 0.875rem; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.04em; }
+.decision-item { border: 1px solid var(--border); border-radius: 6px; margin: 0 0 0.4rem; }
+.decision-item > summary {
+  display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: baseline; padding: 0.45rem 0.7rem;
+  color: var(--text); font-size: 0.9375rem; list-style-position: inside;
+}
+.decision-item[open] > summary { border-bottom: 1px solid var(--grid); }
+.d-agent { font-weight: 700; min-width: 6.5rem; }
+.d-decision { font-weight: 600; }
+.decision-item .t { margin-left: auto; }
+.d-body { padding: 0.5rem 0.9rem 0.75rem; font-size: 0.875rem; }
+.d-body h4 { font-size: 0.8125rem; margin: 0.6rem 0 0.2rem; color: var(--text-2); }
+.d-body h5 { font-size: 0.75rem; margin: 0.5rem 0 0.2rem; color: var(--text-2); }
+.d-body ul { margin: 0; padding-left: 1.2rem; }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 0.15rem 0.75rem; margin: 0; }
+.kv dt { color: var(--text-2); }
+.kv dd { overflow-wrap: anywhere; }
+.llm pre {
+  white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow-y: auto; margin: 0;
+  background: var(--surface-2); padding: 0.5rem; border-radius: 4px; font-size: 0.75rem;
+}
+.log li.decision .k { color: var(--accent); }
