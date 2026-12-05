@@ -12,6 +12,7 @@ from src import jobs, store
 from src.agents.run_summary import RunSummary, summarize_run
 from src.api.deps import not_found
 from src.orchestrator import create_run, decide_gate
+from src.schemas.decision import Decision
 from src.schemas.experiment import CVReport, Experiment
 from src.schemas.profile import Profile
 from src.schemas.run import Event, GateDecision, GateStatus, Run, RunCreate, RunStatus
@@ -146,6 +147,12 @@ def evaluation(run_id: str):
     return store.read_json(_artifact(run_id, "cv_report.json"))
 
 
+@router.get("/{run_id}/decision", response_model=Decision,
+            summary="Validator Go / No-Go: reason, rollback phase, success criteria, leakage findings")
+def decision(run_id: str):
+    return store.read_json(_artifact(run_id, "decision.json"))
+
+
 @router.get("/{run_id}/feature-plan", response_model=dict[str, Any])
 def feature_plan(run_id: str):
     return store.read_json(_artifact(run_id, "feature_plan.json"))
@@ -170,3 +177,17 @@ def submission_preview(run_id: str):
     with _artifact(run_id, "submission.csv").open(newline="", encoding="utf-8") as file:
         reader = csv.DictReader(file)
         return {"columns": reader.fieldnames or [], "rows": list(islice(reader, 5))}
+
+
+@router.get("/{run_id}/model-card", response_class=FileResponse,
+            summary="Download the model card (Markdown): scores incl. FPR, cost, limits")
+def model_card(run_id: str):
+    return FileResponse(_artifact(run_id, "model_card.md"), media_type="text/markdown; charset=utf-8",
+                        filename=f"{run_id}_model_card.md")
+
+
+@router.get("/{run_id}/project", response_class=FileResponse,
+            summary="Download the runnable inference project (zip): predict CLI, model, schema, tests")
+def project(run_id: str):
+    return FileResponse(_artifact(run_id, "project.zip"), media_type="application/zip",
+                        filename=f"{run_id}_project.zip")

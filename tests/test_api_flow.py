@@ -34,6 +34,9 @@ def test_end_to_end_with_gates(tiny_df, outputs):
 
     run = _wait(client, rid, "awaiting_approval")
     assert run["phase"] == "business_understanding"
+    for path in ("model-card", "project"):  # #36: not built before deployment
+        r = client.get(f"/runs/{rid}/{path}")
+        assert r.status_code == 409 and "not produced yet" in r.json()["detail"]
     spec = client.get(f"/runs/{rid}/task-spec").json()
     assert spec["target"] == "label"
     spec["group_column"] = "batch_wave"
@@ -75,6 +78,14 @@ def test_end_to_end_with_gates(tiny_df, outputs):
     assert client.post(f"/runs/{rid}/summary").json() == {
         "source": "disabled", "text": None, "model": None, "tokens": 0,
     }
+    card_resp = client.get(f"/runs/{rid}/model-card")
+    assert card_resp.status_code == 200 and card_resp.headers["content-type"].startswith("text/markdown")
+    assert "label" in card_resp.text
+    proj = client.get(f"/runs/{rid}/project")
+    assert proj.status_code == 200 and proj.headers["content-type"] == "application/zip"
+    import zipfile
+    names = zipfile.ZipFile(io.BytesIO(proj.content)).namelist()
+    assert {"predict.py", "model_card.md", "model/model.joblib"} <= set(names)
 
     pred = client.post(f"/models/{run['model_id']}/predict",
                        json={"rows": _records(tiny_df.drop(columns=["label"]).head(2))}).json()

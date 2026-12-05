@@ -22,10 +22,11 @@ defaults:
 agents:
   requirements: {}        # prompt + project docs + CSV header -> task_spec (old name "business" still read)
   feature: {}             # profile view -> feature ops (JSON), kept only if the ablation improves Macro-F1
-  experimenter: {enabled: false}
+  experimenter: {}        # screening top 2 -> how to split the tuning trials (fixed menu); fallback: equal split
   validator: {enabled: false}
   run_summary: {max_tokens: 220, timeout_s: 8, max_retries: 0}
   translator: {}          # prediction -> plain-language explanation
+  model_card: {}          # run numbers -> 3-sentence summary + limits of model_card.md; fallback: template text
   # example override:
   # translator:
   #   base_url: http://localhost:11434/v1

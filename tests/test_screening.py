@@ -164,15 +164,20 @@ def test_g4_is_best_at_least_baseline(best, base, passed, outputs, monkeypatch):
     df = pd.concat([X, y.rename("cultivar")], axis=1)
     df.insert(0, "sample_id", [f"W{i:04d}" for i in range(len(df))])
     tr = store.save_dataset(df.to_csv(index=False).encode(), "train.csv")
-    real = orch.run_experiments
+    real, real_select = orch.run_experiments, orch.tune_and_select
 
     def fake(*a, **kw):
         s = real(*a, **kw)
-        s.best.metrics["macro_f1"] = best
         s.baselines["decision_tree"]["metrics"]["macro_f1"] = base
         return Screening(best=s.best, top=s.top, baselines=s.baselines, log=s.log)
 
+    def fake_select(*a, **kw):  # G4 compares the final selection (#16) with the baseline
+        sel = real_select(*a, **kw)
+        sel.metrics["macro_f1"] = best
+        return sel
+
     monkeypatch.setattr(orch, "run_experiments", fake)
+    monkeypatch.setattr(orch, "tune_and_select", fake_select)
     run = create_run(RunCreate(dataset_id=tr["dataset_id"], prompt="Predict the cultivar.",
                                budget_preset="quick", auto_approve=True))
     run = Orchestrator(run.id).advance()

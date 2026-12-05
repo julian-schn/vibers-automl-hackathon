@@ -9,6 +9,7 @@ presets:
     n_estimators: 100
     max_models: null          # screen every candidate_model (cheap -> expensive); an int caps it
     catboost_iterations: 100  # CatBoost is slow with many classes, see #15
+    tune_trials: 3            # Optuna trials over the top 2 (fixed for determinism; unmeasured pick, #16)
     robustness_check: false   # skip the extra grouped CV to stay fast
     max_minutes: 3            # hard budget: compute time over all phases (waiting at gates not counted)
     max_tokens: 50000         # hard budget: LLM tokens over all agents
@@ -19,6 +20,7 @@ presets:
     n_estimators: 400
     max_models: null
     catboost_iterations: 200  # started only with >= 50% of the time budget left (usually skipped here)
+    tune_trials: 15           # Optuna trials over the top 2 (fixed for determinism; unmeasured pick, #16)
     robustness_check: true    # re-score the best config on grouped folds, if a grouping key exists
     max_minutes: 10           # safety net above the ~7 min full run; on overrun the best model so far is deployed
     max_tokens: 50000

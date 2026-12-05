@@ -283,18 +283,20 @@ class RunView {
     const epoch = this.refreshEpoch = (this.refreshEpoch || 0) + 1;
     const run = await api.run(this.id);
     const gate = (g) => run.gates.find((x) => x.id === g)?.status || "pending";
-    const [spec, profile, experiments, evaluation, model, dataset, testDataset] = await Promise.all([
+    const evaluated = ["G4", "G5"].some((g) => gate(g) !== "pending");
+    const [spec, profile, experiments, evaluation, model, dataset, testDataset, decision] = await Promise.all([
       api.taskSpec(this.id),
       gate("G1") === "passed" || gate("G2") !== "pending" ? api.profile(this.id) : null,
       api.experiments(this.id),
-      ["G4", "G5"].some((g) => gate(g) !== "pending") ? api.evaluation(this.id) : null,
+      evaluated ? api.evaluation(this.id) : null,
       run.model_id ? api.model(run.model_id) : null,
       this.data.dataset ?? api.dataset(run.dataset_id).catch(() => null),
       run.test_dataset_id ? this.data.testDataset ?? api.dataset(run.test_dataset_id).catch(() => null) : null,
+      evaluated || run.rollbacks ? api.decision(this.id) : null,
     ]);
     if (this.disposed || epoch !== this.refreshEpoch) return;
     const prev = this.data.run;
-    this.data = { run, spec, profile, experiments, evaluation, model, dataset, testDataset };
+    this.data = { run, spec, profile, experiments, evaluation, model, dataset, testDataset, decision };
     this.renderHeadline();
     this.renderSummary();
     this.renderProgress();
@@ -595,7 +597,7 @@ class RunView {
 
   // ----- experiments -----
   renderExperiments() {
-    const { experiments, evaluation } = this.data;
+    const { experiments, evaluation, model, run } = this.data;
     clear(this.el.experiments);
     if (!experiments?.length) {
       this.el.experiments.append(card("Model comparison", h("p", {}, "Scores will appear as each model finishes.")));
@@ -604,11 +606,13 @@ class RunView {
     const reference = referenceExperiment(experiments);
     const base = reference?.macro_f1 ?? evaluation?.baseline?.macro_f1;
     const winner = scoredModels(experiments.filter((e) => e.kind !== "baseline"))[0];
-    const delta = winner && base != null ? winner.macro_f1 - base : null;
+    const selected = run.status === "completed" && model?.model_name;
+    const shownScore = selected ? evaluation?.metrics?.macro_f1 : winner?.macro_f1;
+    const delta = shownScore != null && base != null ? shownScore - base : null;
     this.el.experiments.append(card("Which model scored best?",
       h("p", { class: "muted" }, "The bars show how well each model did on reserved training rows. Macro-F1 ranges from 0 to 1 and gives every category equal weight."),
       winner ? h("div", { class: "winner-note" },
-        h("strong", {}, `${this.data.run.status === "completed" ? "Selected" : "Best so far"}: ${modelName(winner.model || winner.name)}`),
+        h("strong", {}, `${selected ? "Selected" : "Best experiment"}: ${modelName(selected || winner.model || winner.name)}`),
         delta != null ? h("span", {}, `${delta >= 0 ? "+" : "−"}${fmt.num(Math.abs(delta), 3)} vs ${reference ? modelName(reference.model || reference.name) : "decision tree"}`) : null) : null,
       base != null ? h("p", { class: "small muted" }, "The vertical line marks the strongest reference model.") : null,
       comparisonBars(experiments, base),
@@ -619,7 +623,10 @@ class RunView {
   renderEvaluation() {
     const { evaluation } = this.data;
     clear(this.el.evaluation);
-    if (!evaluation) return;
+    if (!evaluation) {
+      this.renderDecision();
+      return;
+    }
     const m = evaluation.metrics, b = evaluation.baseline || {};
     const tiles = METRICS.map((k) => {
       const d = b[k] != null ? m[k] - b[k] : null;
@@ -629,18 +636,30 @@ class RunView {
         d != null ? h("div", { class: `delta ${d >= 0 ? "up" : "down"}` },
           `${d >= 0 ? "▲" : "▼"} ${fmt.num(Math.abs(d), 3)} vs baseline ${fmt.num(b[k], 3)}`) : null);
     });
+    const fpr = evaluation.fpr;
+    if (fpr) tiles.push(h("div", { class: "tile" },
+      h("div", { class: "label" }, "Macro FPR (lower is better)"),
+      h("div", { class: "value" }, fmt.num(fpr.macro, 4)),
+      h("div", { class: "delta" }, "share of other-class rows wrongly routed here")));
+    const spread = evaluation.fold_spread;
+    if (spread) tiles.push(h("div", { class: "tile" },
+      h("div", { class: "label" }, "Macro-F1 across folds"),
+      h("div", { class: "value" }, `± ${fmt.num(spread.std, 3)}`),
+      h("div", { class: "delta" }, `min ${fmt.num(spread.min, 3)} · max ${fmt.num(spread.max, 3)}`)));
     const per = Object.entries(evaluation.per_class).sort((a, b2) => a[1].f1 - b2[1].f1);
     const f1Chart = barChart({
       title: "F1 per class, weakest first",
-      items: per.map(([label, v]) => ({ label, value: v.f1, tooltip: [`F1 ${fmt.num(v.f1, 3)}`, label, `precision ${fmt.num(v.precision, 3)} · recall ${fmt.num(v.recall, 3)}`, `support ${fmt.int(v.support)}`] })),
+      items: per.map(([label, v]) => ({ label, value: v.f1, tooltip: [`F1 ${fmt.num(v.f1, 3)}`, label, `precision ${fmt.num(v.precision, 3)} · recall ${fmt.num(v.recall, 3)}`, fpr ? `FPR ${fmt.num(fpr.per_class[label], 4)}` : null, `support ${fmt.int(v.support)}`].filter(Boolean) })),
       max: 1,
       format: (v) => v.toFixed(2),
       tableColumns: [
         { key: "label", label: "class" },
         { key: "f1", label: "F1", num: true }, { key: "precision", label: "precision", num: true },
-        { key: "recall", label: "recall", num: true }, { key: "support", label: "support", num: true },
+        { key: "recall", label: "recall", num: true },
+        { key: "fpr", label: "FPR", num: true, render: (r) => (r.fpr == null ? "–" : fmt.num(r.fpr, 4)) },
+        { key: "support", label: "support", num: true },
       ],
-      tableRows: per.map(([label, v]) => ({ label, ...v })),
+      tableRows: per.map(([label, v]) => ({ label, ...v, fpr: fpr?.per_class?.[label] })),
     });
     const checks = Object.entries(evaluation.checks || {});
     const rob = evaluation.robustness;
@@ -649,15 +668,49 @@ class RunView {
       `Macro-F1 ${fmt.num(rob.metrics.macro_f1, 3)} on folds grouped by ${rob.group_column} `,
       `(main split ${fmt.num(m.macro_f1, 3)}, drop ${fmt.num(m.macro_f1 - rob.metrics.macro_f1, 3)}). `,
       h("span", { class: "muted" }, "Shows how much the score relies on groups that also appear in training.")) : null;
+    const weak = evaluation.weakest_classes || [];
+    const weakNote = weak.length ? h("p", { class: "small" }, h("strong", {}, "Weakest classes: "),
+      weak.map((w) => `${w.label} (F1 ${fmt.num(w.f1, 3)}, recall ${fmt.num(w.recall, 3)}, n=${fmt.int(w.support)})`).join(" · ")) : null;
+    const rc = evaluation.recomputed;
+    const rcNote = rc ? h("p", { class: "small muted" }, rc.matches
+      ? "The validator re-scored the saved predictions itself; the numbers match Phase 4."
+      : `The validator's re-score differs from Phase 4 by ${fmt.num(rc.max_abs_diff, 4)}.`) : null;
     this.el.evaluation.append(card("Validation details",
       h("p", { class: "small muted" }, "Measured on rows held back during training. These scores describe validation and are separate from predictions for your uploaded CSV."),
       h("div", { class: "tiles" }, tiles),
+      rcNote,
+      weakNote,
       robNote,
       checks.length ? h("ul", { class: "gates", "aria-label": "Validator checks" },
         checks.map(([k, ok]) => h("li", {}, badge(ok ? "good" : "bad", ok ? "✓" : "✕", k.replaceAll("_", " "))))) : null,
       h("div", { class: "stack" },
         h("div", {}, h("h3", {}, "F1 per class"), f1Chart),
         h("div", {}, h("h3", {}, "Confusion matrix"), confusionHeatmap({ labels: evaluation.labels, matrix: evaluation.confusion_matrix }))),
+    ));
+    this.renderDecision();
+  }
+
+  // validator Go / No-Go (#31): decision.json
+  renderDecision() {
+    const d = this.data.decision;
+    if (!d) return;
+    const go = d.verdict === "go";
+    const action = { deploy: "deploy", rollback: `roll back to ${(d.rollback_phase || "").replaceAll("_", " ")}`,
+      ship_best_so_far: "ship the best model so far" }[d.action] || d.action;
+    const status = { met: ["good", "✓"], not_met: ["bad", "✕"], not_measured: ["warn", "–"] };
+    this.el.evaluation.append(card("Validator decision",
+      h("p", {}, badge(go ? "good" : "bad", go ? "✓" : "✕", go ? "Go" : "No-Go"), ` → ${action}`,
+        d.rollbacks_used ? h("span", { class: "muted" }, ` (rollbacks used: ${d.rollbacks_used} of 1)`) : null),
+      h("p", { class: "small" }, d.reason),
+      h("h3", {}, "Success criteria"),
+      h("ul", { class: "gates", "aria-label": "Success criteria" },
+        d.criteria.map((c) => h("li", {}, badge(...status[c.status], `${c.name.replaceAll("_", " ")}: ${c.status.replaceAll("_", " ")}`),
+          h("span", { class: "small muted" }, ` ${c.detail}`)))),
+      h("h3", {}, "Leakage findings"),
+      d.leakage_findings.length
+        ? h("ul", { "aria-label": "Leakage findings" }, d.leakage_findings.map((f) => h("li", { class: "small" },
+          badge(f.severity === "hard" ? "bad" : "warn", f.severity === "hard" ? "✕" : "!", f.severity), ` ${f.detail}`)))
+        : h("p", { class: "small muted" }, "No leakage found."),
     ));
   }
 
@@ -692,6 +745,16 @@ class RunView {
       h("p", { class: "small muted" }, "Select a CSV with the same input columns as your training data."),
       h("div", { class: "row" }, h("label", { for: file.id, class: "visually-hidden" }, "CSV for predictions"), file, batch),
       result);
+    const downloads = h("div", { class: "row", hidden: true },
+      h("a", { class: "button ghost", href: api.projectUrl(this.id), download: "" }, "Download project (ZIP)"),
+      h("a", { class: "button ghost", href: api.modelCardUrl(this.id), download: "" }, "Download model card"));
+    const cardText = h("details", { class: "llm", hidden: true }, h("summary", {}, "Read model card"), h("pre"));
+    api.modelCard(this.id).then((text) => {
+      if (text == null || !cardText.isConnected) return;
+      downloads.hidden = false;
+      cardText.hidden = false;
+      cardText.querySelector("pre").textContent = text;
+    }).catch(() => { /* Older runs may not have a model card. */ });
     const savedPreview = h("div", {});
     this.el.predict.append(card("Predictions",
       hasFile ? h("div", { class: "prediction-ready" },
@@ -704,7 +767,8 @@ class RunView {
         h("h3", {}, "Upload a CSV for predictions"),
       hasFile ? savedPreview : null,
       hasFile ? h("details", {}, h("summary", {}, "Predict another CSV"), upload) : upload,
-      this.samplePrediction(model, run)));
+      this.samplePrediction(model, run),
+      downloads, cardText));
     if (hasFile) {
       api.submissionPreview(this.id).then((preview) => {
         if (preview?.rows?.length && savedPreview.isConnected) {

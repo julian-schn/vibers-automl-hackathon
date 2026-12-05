@@ -698,6 +698,48 @@
         }
       }
     },
+    "/runs/{run_id}/decision": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "summary": "Validator Go / No-Go: reason, rollback phase, success criteria, leakage findings",
+        "operationId": "decision_runs__run_id__decision_get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Decision"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/runs/{run_id}/feature-plan": {
       "get": {
         "tags": [
@@ -749,6 +791,76 @@
         ],
         "summary": "Download predictions CSV",
         "operationId": "submission_runs__run_id__submission_get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/runs/{run_id}/model-card": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "summary": "Download the model card (Markdown): scores incl. FPR, cost, limits",
+        "operationId": "model_card_runs__run_id__model_card_get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/runs/{run_id}/project": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "summary": "Download the runnable inference project (zip): predict CLI, model, schema, tests",
+        "operationId": "project_runs__run_id__project_get",
         "parameters": [
           {
             "name": "run_id",
@@ -884,11 +996,11 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "Input does not match the model's schema.py (`detail.errors`)",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/InputCheckError"
                 }
               }
             }
@@ -929,11 +1041,11 @@
             "description": "Successful Response"
           },
           "422": {
-            "description": "Validation Error",
+            "description": "Input does not match the model's schema.py (`detail.errors`)",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/InputCheckError"
                 }
               }
             }
@@ -1166,6 +1278,64 @@
             ],
             "title": "Robustness",
             "description": "best config re-scored on grouped folds: {group_column, n_splits, metrics}"
+          },
+          "fpr": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fpr",
+            "description": "false positive rate FP/(FP+TN): {per_class: {label: fpr}, macro}"
+          },
+          "fold_spread": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fold Spread",
+            "description": "Macro-F1 over CV folds: {mean, std, min, max}"
+          },
+          "weakest_classes": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Weakest Classes",
+            "description": "3 lowest-F1 classes: {label, f1, recall, fpr, support}"
+          },
+          "baseline_gap": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Baseline Gap",
+            "description": "selected minus DecisionTree baseline, per metric"
+          },
+          "recomputed": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recomputed",
+            "description": "validator re-scored the artifacts itself: {matches, max_abs_diff}"
           }
         },
         "type": "object",
@@ -1342,6 +1512,39 @@
         "title": "Constraints",
         "description": "Hard constraints stated by the user; only these remove models in the Phase 1 prefilter."
       },
+      "Criterion": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "enum": [
+              "target_metric",
+              "runtime",
+              "tokens"
+            ],
+            "title": "Name"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "met",
+              "not_met",
+              "not_measured"
+            ],
+            "title": "Status"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "status",
+          "detail"
+        ],
+        "title": "Criterion"
+      },
       "DatasetMeta": {
         "properties": {
           "dataset_id": {
@@ -1432,6 +1635,96 @@
           "preview"
         ],
         "title": "DatasetPreview"
+      },
+      "Decision": {
+        "properties": {
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "go",
+              "no_go"
+            ],
+            "title": "Verdict"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "deploy",
+              "rollback",
+              "ship_best_so_far"
+            ],
+            "title": "Action",
+            "description": "deploy on Go; rollback on the first No-Go; ship_best_so_far once the rollback is used"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "rollback_phase": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "data_preparation",
+                  "modeling"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rollback Phase"
+          },
+          "drop_features": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Drop Features",
+            "description": "columns removed on a leakage rollback"
+          },
+          "criteria": {
+            "items": {
+              "$ref": "#/components/schemas/Criterion"
+            },
+            "type": "array",
+            "title": "Criteria"
+          },
+          "leakage_findings": {
+            "items": {
+              "$ref": "#/components/schemas/LeakageFinding"
+            },
+            "type": "array",
+            "title": "Leakage Findings"
+          },
+          "context": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Context",
+            "description": "cv_report fields from #30 (fpr, fold_spread, ...); None = not measured"
+          },
+          "rollbacks_used": {
+            "type": "integer",
+            "title": "Rollbacks Used",
+            "default": 0
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "rules",
+              "llm"
+            ],
+            "title": "Source",
+            "default": "rules"
+          }
+        },
+        "type": "object",
+        "required": [
+          "verdict",
+          "action",
+          "reason"
+        ],
+        "title": "Decision"
       },
       "DropCandidate": {
         "properties": {
@@ -1619,7 +1912,7 @@
           "kind": {
             "type": "string",
             "title": "Kind",
-            "description": "baseline | candidate",
+            "description": "baseline | candidate | tuning | ensemble",
             "default": "candidate"
           },
           "fold_macro_f1": {
@@ -1741,6 +2034,94 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "InputCheckError": {
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/InputProblems"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "InputCheckError"
+      },
+      "InputProblems": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "errors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Errors"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message",
+          "errors",
+          "warnings"
+        ],
+        "title": "InputProblems"
+      },
+      "LeakageFinding": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "fixed_check",
+              "validator_check",
+              "single_feature",
+              "importance_share",
+              "llm_review"
+            ],
+            "title": "Source"
+          },
+          "feature": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feature",
+            "description": "raw input column or feature name; None for structural checks"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "hard",
+              "suspect"
+            ],
+            "title": "Severity",
+            "description": "hard = leakage, forces No-Go; suspect = shown to the user, does not block"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "severity",
+          "detail"
+        ],
+        "title": "LeakageFinding"
       },
       "Metric": {
         "properties": {
