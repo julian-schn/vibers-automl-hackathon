@@ -22,6 +22,7 @@ from src.agents.feature import plan_features
 from src.agents.profiler import run_profiler
 from src.agents.validator import recompute, robustness_check, validate, validate_submission
 from src.config import ROOT, get_settings
+from src.deploy.model_card import write_model_card
 from src.llm.client import TokenMeter
 from src.evaluation.decision import decide_go, log_decision, success_criteria
 from src.evaluation.leakage_audit import audit_leakage
@@ -479,6 +480,7 @@ class Orchestrator:
             if not all(checks.values()):
                 raise RuntimeError(f"submission invalid: {checks}")
         if (self.dir / "schema.py").exists(): (mdir / "schema.py").write_bytes((self.dir / "schema.py").read_bytes())  # noqa: E701  input check (#33)
+        write_model_card(self.dir, model_id, self.ctx)
 
         self.run.status = RunStatus.completed
         self._emit("run_completed", "done", {"model_id": model_id, "metrics": self.run.best_metrics,
