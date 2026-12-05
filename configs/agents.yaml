@@ -25,6 +25,7 @@ agents:
   experimenter: {}        # screening top 2 -> how to split the tuning trials (fixed menu); fallback: equal split
   validator: {enabled: false}
   translator: {}          # prediction -> plain-language explanation
+  model_card: {}          # run numbers -> 3-sentence summary + limits of model_card.md; fallback: template text
   # example override:
   # translator:
   #   base_url: http://localhost:11434/v1
