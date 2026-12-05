@@ -8,3 +8,13 @@ CV = StratifiedGroupKFold on `assortment_wave_id`, seed 42, scored with `baselin
 | 2026-12-05 | julian-schn | dep/backend-api-scaffold | LightGBM balanced, 400 trees, lr 0.1, date intervals + missing flags | 0.5613 | 0.5895 | `run_pipeline.py --preset full`, 314 s; weighted-F1 0.8428 |
 | 2026-12-05 | julian-schn | dep/backend-api-scaffold | LightGBM, no class weight | 0.1066 | – | suspect: likely divergence at lr 0.1, needs investigation |
 | 2026-12-05 | julian-schn | dep/backend-api-scaffold | LightGBM balanced, no date intervals | 0.1276 | – | suspect: same as above |
+
+From here on the main CV is StratifiedKFold (5 folds, seed 42) per AGENTS.md section 4 (team decision 2026-12-05). Rows above used StratifiedGroupKFold on `assortment_wave_id` and are not comparable.
+
+| date | author | branch | model | CV Macro-F1 | Bal. Acc | notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-05 | julian-schn | eval/stratified-main-split | DecisionTree depth 20 (reference baseline) | 0.9247 | 0.9111 | same 5 stratified folds |
+| 2026-12-05 | julian-schn | eval/stratified-main-split | LightGBM balanced, 400 trees, lr 0.1, date intervals + missing flags | **0.9690** | 0.9652 | ± 0.0072 across folds; weighted-F1 0.9962; weakest class CONTACT_03 (F1 0.82); `run_pipeline.py --preset full`, 420 s total |
+| 2026-12-05 | julian-schn | eval/stratified-main-split | same LightGBM, robustness check on grouped folds (`assortment_wave_id`) | 0.5613 | 0.5895 | drop of 0.41 shows how much the model leans on waves seen in training |
+| 2026-12-05 | julian-schn | eval/stratified-main-split | LightGBM, no class weight | 0.1692 | 0.1695 | still suspect (likely divergence at lr 0.1), see open issue |
+| 2026-12-05 | julian-schn | eval/stratified-main-split | LightGBM balanced, no date intervals | 0.1425 | 0.3118 | still suspect: fold std 0.38 |
