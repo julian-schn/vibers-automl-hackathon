@@ -58,6 +58,13 @@ export const api = {
   evaluation: (id) => optional(`/runs/${id}/evaluation`),
   decision: (id) => optional(`/runs/${id}/decision`),
   submissionUrl: (id) => `/runs/${id}/submission`,
+  modelCardUrl: (id) => `/runs/${id}/model-card`,
+  projectUrl: (id) => `/runs/${id}/project`,
+  /** Model card text, or null while it is not produced yet. */
+  modelCard: async (id) => {
+    try { return await (await request("GET", `/runs/${id}/model-card`, undefined, { raw: true })).text(); }
+    catch (e) { if (e.status === 404 || e.status === 409) return null; throw e; }
+  },
 
   model: (id) => optional(`/models/${id}`),
   predict: (id, body) => request("POST", `/models/${id}/predict`, body),

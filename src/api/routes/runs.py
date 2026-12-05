@@ -159,3 +159,17 @@ def feature_plan(run_id: str):
 def submission(run_id: str):
     return FileResponse(_artifact(run_id, "submission.csv"), media_type="text/csv",
                         filename=f"{run_id}_submission.csv")
+
+
+@router.get("/{run_id}/model-card", response_class=FileResponse,
+            summary="Download the model card (Markdown): scores incl. FPR, cost, limits")
+def model_card(run_id: str):
+    return FileResponse(_artifact(run_id, "model_card.md"), media_type="text/markdown; charset=utf-8",
+                        filename=f"{run_id}_model_card.md")
+
+
+@router.get("/{run_id}/project", response_class=FileResponse,
+            summary="Download the runnable inference project (zip): predict CLI, model, schema, tests")
+def project(run_id: str):
+    return FileResponse(_artifact(run_id, "project.zip"), media_type="application/zip",
+                        filename=f"{run_id}_project.zip")
