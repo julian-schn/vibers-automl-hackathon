@@ -232,6 +232,25 @@ in the run folder; it has no endpoint of its own.
 - `decision.context` reads the #30 fields of `cv_report.json` (`fpr.macro`, `fold_spread`,
   `weakest_classes`, `baseline_gap`, `robustness`) when they are present; `null` = not measured.
 
+### Phase 6: input check (#33)
+
+`POST /models/{id}/predict` and `POST /models/{id}/predict/batch` check the input against the
+run's `schema.py` (copied into the model folder at deployment) before predicting.
+
+- **Errors → 422.** `detail` is `{message, errors[], warnings[]}`. Errors are a missing column, a
+  value of the wrong kind (text in a numeric column, a fraction in an integer column, an
+  unparseable date) and a missing value in a column that had none in training. Gotcha: the
+  OpenAPI spec now shows only this shape for 422, but a malformed request body still gets
+  FastAPI's usual `detail[]` list.
+- **Warnings → 200** with header `X-Input-Warnings` (JSON list of strings): unseen category values
+  and extra columns, which are ignored. The header is absent when there are none. The response
+  body is unchanged.
+- The CLI (`python -m src.predict`) exits with code 2 and prints the errors to stderr; warnings are
+  printed and prediction goes on.
+- Gotcha: the id column is part of the schema, so `/predict` rows need it too. Rows that leave out
+  inputs are now rejected (before #33 they were filled with missing values).
+- Models saved before #33 have no `schema.py` and are not checked.
+
 ## SSE events
 
 `GET /runs/{id}/events` sends `event: <type>`, `id: <n>`, `data: <Event JSON>`:
