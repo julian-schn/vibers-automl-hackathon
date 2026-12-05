@@ -28,3 +28,12 @@ def test_folds_are_deterministic(tiny_df):
     a = make_folds(tiny_df["label"], p.cv_strategy, tiny_df["batch_wave"], n_splits=3, seed=42)
     b = make_folds(tiny_df["label"], p.cv_strategy, tiny_df["batch_wave"], n_splits=3, seed=42)
     assert np.array_equal(a, b)
+
+
+def test_unlabeled_rows_are_excluded_and_reported(tiny_df):
+    df = tiny_df.copy()
+    df.loc[:9, "label"] = None
+    p = build_profile(df, "label", "row_id")
+    assert p.quality.missing_target == 10
+    assert p.n_rows == len(df) - 10
+    assert "nan" not in p.target.distribution
