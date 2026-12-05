@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from src.agents.base import AgentContext, try_llm
 from src.schemas.task_spec import TaskSpec
 
+METRICS = {"macro_f1", "balanced_accuracy", "weighted_f1", "accuracy"}
 ID_RE = re.compile(r"(^id$|_id$|^row_?id$|^index$|^uuid$)", re.I)
 
 SYSTEM = (
@@ -62,7 +63,7 @@ def propose_task_spec(prompt: str, columns: list[str], nunique: dict[str, int], 
     why: list[str] = []
     alts: list[tuple[str, str]] = []
     spec = _rules(prompt, columns, nunique, n_rows, why, alts)
-    rules_spec = spec
+    rules_spec = spec.model_copy(deep=True)
 
     def ask(llm):
         user = f"Use case:\n{prompt}\n\nColumns:\n{', '.join(columns)}\n\nRule-based draft:\n{spec.model_dump_json()}"
@@ -77,11 +78,15 @@ def propose_task_spec(prompt: str, columns: list[str], nunique: dict[str, int], 
             "open_questions": llm_spec.open_questions,
             "source": "llm",
         })
+        if llm_spec.primary_metric in METRICS:
+            spec.metric.primary = llm_spec.primary_metric
         spec.output.columns = [c for c in (spec.id_column, spec.target) if c]
     spec.budget.preset = preset  # type: ignore[assignment]
     if spec.source == "llm":
         changed = [f"{k}: {getattr(rules_spec, k)!r} → {getattr(spec, k)!r}"
                    for k in ("task_type", "target", "id_column", "group_column") if getattr(rules_spec, k) != getattr(spec, k)]
+        if rules_spec.metric.primary != spec.metric.primary:
+            changed.append(f"metric: {rules_spec.metric.primary!r} → {spec.metric.primary!r}")
         why.append("LLM reviewed the rule-based draft" + (f" and changed {'; '.join(changed)}" if changed else " and kept it"))
     ctx.decide("business", "Derive task spec from the use case",
                f"{spec.task_type} on '{spec.target}', primary metric {spec.metric.primary}",
