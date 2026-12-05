@@ -12,6 +12,8 @@ import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
 
+from src.pipeline.dates import date_format, parse_dates
+
 FAR_FUTURE_YEAR = 2090  # e.g. 2099-12-31 = evergreen / open-ended
 
 
@@ -31,6 +33,7 @@ class TabularFeatures(BaseEstimator, TransformerMixin):
     def fit(self, X: pd.DataFrame, y=None):
         X = X.drop(columns=[c for c in (self.drop or []) if c in X.columns])
         self.dates_ = [c for c in (self.date_columns or []) if c in X.columns]
+        self.date_formats_ = {c: date_format(X[c]) for c in self.dates_}
         self.missing_cols_ = [c for c in X.columns if X[c].isna().any()] if self.missing_flags else []
         rest = [c for c in X.columns if c not in self.dates_]
         self.cat_cols_ = [c for c in rest if not pd.api.types.is_numeric_dtype(X[c])]
@@ -52,7 +55,7 @@ class TabularFeatures(BaseEstimator, TransformerMixin):
             s = X[c].astype("string") if c in X else pd.Series(pd.NA, index=X.index, dtype="string")
             s = s.where(s.isin(self.categories_[c]))  # unseen levels -> missing
             out[c] = pd.Categorical(s, categories=self.categories_[c])
-        parsed = {c: pd.to_datetime(X[c], errors="coerce") if c in X else pd.Series(pd.NaT, index=X.index)
+        parsed = {c: parse_dates(X[c], self.date_formats_.get(c)) if c in X else pd.Series(pd.NaT, index=X.index)
                   for c in self.dates_}
         days = {c: (d - pd.Timestamp("1970-01-01")).dt.days.astype("float") for c, d in parsed.items()}
         for c, d in parsed.items():

@@ -11,6 +11,7 @@ import pandas as pd
 from src.agents.base import AgentContext
 from src.config import ROOT
 from src.evaluation.score import score
+from src.pipeline.dates import parse_dates
 from src.models.train_cv import CVResult
 
 
@@ -27,7 +28,7 @@ def baseline_cv(X: pd.DataFrame, y: pd.Series, folds: np.ndarray, date_columns: 
     bm = _baseline_module()
     Xd = X.copy()
     for c in date_columns:
-        Xd[c] = (pd.to_datetime(Xd[c], errors="coerce") - pd.Timestamp("1970-01-01")).dt.days
+        Xd[c] = (parse_dates(Xd[c]) - pd.Timestamp("1970-01-01")).dt.days
     y = y.astype(str).reset_index(drop=True)
     Xd = Xd.reset_index(drop=True)
     pred = np.empty(len(y), dtype=object)
