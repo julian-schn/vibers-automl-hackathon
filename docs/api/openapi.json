@@ -1312,6 +1312,61 @@
         ],
         "title": "DatasetPreview"
       },
+      "DropCandidate": {
+        "properties": {
+          "column": {
+            "type": "string",
+            "title": "Column"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "constant",
+              "near_constant",
+              "identical",
+              "id"
+            ],
+            "title": "Reason"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "column",
+          "reason"
+        ],
+        "title": "DropCandidate",
+        "description": "Marked in Phase 2, removed (or not) by Phase 3."
+      },
+      "Duplicates": {
+        "properties": {
+          "exact_rows": {
+            "type": "integer",
+            "title": "Exact Rows",
+            "description": "rows that repeat an earlier row",
+            "default": 0
+          },
+          "groups": {
+            "type": "integer",
+            "title": "Groups",
+            "description": "distinct rows that occur more than once",
+            "default": 0
+          },
+          "conflicting_label_groups": {
+            "type": "integer",
+            "title": "Conflicting Label Groups",
+            "description": "duplicate groups whose rows carry different labels",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "Duplicates",
+        "description": "Exact duplicate rows over the feature columns. Marked only: they stay in training."
+      },
       "Event": {
         "properties": {
           "id": {
@@ -1770,6 +1825,16 @@
             "type": "integer",
             "title": "N Cols"
           },
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Scope"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "columns": {
             "items": {
               "$ref": "#/components/schemas/ColumnProfile"
@@ -1791,7 +1856,18 @@
               "type": "string"
             },
             "type": "array",
-            "title": "Drop"
+            "title": "Drop",
+            "description": "names of drop_candidates; Phase 3 decides what to remove"
+          },
+          "drop_candidates": {
+            "items": {
+              "$ref": "#/components/schemas/DropCandidate"
+            },
+            "type": "array",
+            "title": "Drop Candidates"
+          },
+          "duplicates": {
+            "$ref": "#/components/schemas/Duplicates"
           },
           "signal_ranking": {
             "items": {
@@ -1844,6 +1920,27 @@
             },
             "type": "array",
             "title": "Leakage Suspects"
+          },
+          "missing_patterns": {
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Missing Patterns",
+            "description": "columns that are always missing in the same rows"
+          },
+          "test_overlap": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrainTestOverlap"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "drift_auc": {
             "anyOf": [
@@ -2037,6 +2134,68 @@
         ],
         "title": "RunStatus"
       },
+      "Scope": {
+        "properties": {
+          "rows_total": {
+            "type": "integer",
+            "title": "Rows Total"
+          },
+          "rows_labelled": {
+            "type": "integer",
+            "title": "Rows Labelled"
+          },
+          "rows_used": {
+            "type": "integer",
+            "title": "Rows Used",
+            "description": "approximate rows used for training (sampling keeps rare classes whole)"
+          },
+          "memory_mb": {
+            "type": "number",
+            "title": "Memory Mb"
+          },
+          "max_rows": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Rows"
+          },
+          "max_memory_mb": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Memory Mb"
+          },
+          "sampled": {
+            "type": "boolean",
+            "title": "Sampled",
+            "default": false
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "rows_total",
+          "rows_labelled",
+          "rows_used",
+          "memory_mb"
+        ],
+        "title": "Scope",
+        "description": "Phase 2 step 0: does the data fit the budget, or does training use a stratified sample?"
+      },
       "TargetProfile": {
         "properties": {
           "name": {
@@ -2159,6 +2318,33 @@
           "target"
         ],
         "title": "TaskSpec"
+      },
+      "TrainTestOverlap": {
+        "properties": {
+          "test_rows": {
+            "type": "integer",
+            "title": "Test Rows"
+          },
+          "unseen_share": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Unseen Share",
+            "description": "categorical column -> share of test rows with a value not seen in train"
+          },
+          "rows_in_train": {
+            "type": "number",
+            "title": "Rows In Train",
+            "description": "share of test rows whose features occur exactly in train",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "test_rows"
+        ],
+        "title": "TrainTestOverlap"
       },
       "ValidationError": {
         "properties": {

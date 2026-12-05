@@ -4,12 +4,14 @@ paths:
 presets:
   quick:   # for frontend dev loops: ~30 s
     sample_rows: 20000
+    max_memory_mb: 500        # profiler samples (stratified) above this in-memory size
     n_splits: 3
     n_estimators: 100
     candidates: 1
     robustness_check: false   # skip the extra grouped CV to stay fast
   full:    # submission quality: target < 5 min CPU
     sample_rows: null
+    max_memory_mb: 4000
     n_splits: 5
     n_estimators: 400
     candidates: 3
