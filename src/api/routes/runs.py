@@ -3,7 +3,7 @@ import json
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from sse_starlette.sse import EventSourceResponse
 
 from src import jobs, store
@@ -117,6 +117,18 @@ def approve(run_id: str, gate_id: Literal["G1", "G2"], decision: GateDecision):
 @router.get("/{run_id}/profile", response_model=Profile)
 def profile(run_id: str):
     return store.read_json(_artifact(run_id, "profile.json"))
+
+
+@router.get("/{run_id}/profile/llm", response_model=dict[str, Any],
+            summary="Compact profile view (<= ~4k tokens) that LLM prompts receive instead of profile.json")
+def profile_llm(run_id: str):
+    return store.read_json(_artifact(run_id, "profile_llm.json"))
+
+
+@router.get("/{run_id}/schema", response_class=PlainTextResponse,
+            summary="Generated pandera schema.py that checks new data (feature columns, target excluded)")
+def schema(run_id: str):
+    return _artifact(run_id, "schema.py").read_text()
 
 
 @router.get("/{run_id}/experiments", response_model=list[Experiment])
