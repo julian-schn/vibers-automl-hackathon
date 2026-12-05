@@ -50,6 +50,13 @@ def test_end_to_end_with_gates(tiny_df, outputs):
     run = _wait(client, rid, "completed")
     assert run["status"] == "completed", run["error"]
     assert all(g["status"] in ("passed", "failed") for g in run["gates"])
+    g3 = next(g for g in run["gates"] if g["id"] == "G3")
+    assert g3["status"] == "passed" and "leakage checks passed" in g3["reason"]
+    import json
+    from src import store
+    feature_set = json.loads((store.run_dir(rid) / "feature_set.json").read_text())
+    assert {"raw", "date_diff", "missing_flag"} <= {f["origin"] for f in feature_set["features"]}
+    assert (store.run_dir(rid) / "pipeline.yaml").exists()
 
     types = [e["type"] for e in client.get(f"/runs/{rid}/events/log").json()]
     assert types.count("gate_pending") == 2 and types[-1] == "run_completed"
