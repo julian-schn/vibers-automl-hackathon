@@ -19,7 +19,7 @@ class Experiment(BaseModel):
     # added with the Phase 4 screening (#15); optional so older experiments.jsonl files still load
     model: str | None = Field(None, description="catalog model name, or dummy / decision_tree for baselines")
     variant: str | None = Field(None, description="pipeline variant: tree | linear | baseline")
-    kind: str = Field("candidate", description="baseline | candidate")
+    kind: str = Field("candidate", description="baseline | candidate | tuning | ensemble")
     fold_macro_f1: list[float] = Field(default_factory=list, description="Macro-F1 per CV fold")
     tokens: int = Field(0, description="LLM tokens spent on this experiment (0 without an LLM step)")
 

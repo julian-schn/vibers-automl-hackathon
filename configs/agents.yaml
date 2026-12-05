@@ -22,7 +22,7 @@ defaults:
 agents:
   requirements: {}        # prompt + project docs + CSV header -> task_spec (old name "business" still read)
   feature: {}             # profile view -> feature ops (JSON), kept only if the ablation improves Macro-F1
-  experimenter: {enabled: false}
+  experimenter: {}        # screening top 2 -> how to split the tuning trials (fixed menu); fallback: equal split
   validator: {enabled: false}
   translator: {}          # prediction -> plain-language explanation
   # example override:
