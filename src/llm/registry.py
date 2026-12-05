@@ -33,6 +33,8 @@ def agent_config(agent: str) -> dict[str, Any]:
 
 
 def get_llm(agent: str) -> OpenAICompatClient | None:
+    if os.environ.get("AUTOML_NO_LLM"):
+        return None
     cfg = agent_config(agent)
     if not cfg.get("enabled", True):
         return None
@@ -53,7 +55,7 @@ def describe_agents() -> list[dict[str, Any]]:
     for name in AGENTS:
         cfg = agent_config(name)
         key_env = cfg.get("api_key_env")
-        live = cfg.get("enabled", True) and (not key_env or bool(os.environ.get(key_env)))
+        live = not os.environ.get("AUTOML_NO_LLM") and cfg.get("enabled", True) and (not key_env or bool(os.environ.get(key_env)))
         out.append({"agent": name, "base_url": cfg.get("base_url"), "model": cfg.get("model"),
                     "api_key_env": key_env, "mode": "llm" if live else "fallback"})
     return out

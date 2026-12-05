@@ -29,8 +29,8 @@ def main() -> int:
     ap.add_argument("--out", type=Path, default=ROOT / "outputs" / "submission.csv")
     a = ap.parse_args()
     logging.basicConfig(level=logging.WARNING)
-    for k in [k for k in os.environ if k.endswith("_API_KEY")]:
-        os.environ.pop(k)  # deterministic: agents use their rule-based fallbacks
+    # deterministic: every agent uses its rule-based fallback, even with a keyless local LLM
+    os.environ["AUTOML_NO_LLM"] = "1"
 
     t0 = time.perf_counter()
     tr = store.save_dataset(a.train.read_bytes(), a.train.name)
