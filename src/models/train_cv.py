@@ -49,6 +49,7 @@ class CVResult:
     seconds: float
     feature_options: dict[str, Any] = field(default_factory=dict)
     variant: str = "tree"
+    model: str = "lightgbm"  # catalog name (configs/model_catalog.yaml)
 
 
 def build_pipeline(estimator: ClassifierMixin, features: dict[str, Any], variant: str = "tree",
