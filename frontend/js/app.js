@@ -85,7 +85,7 @@ function homeView() {
   view.append(card("Welcome",
     h("p", {}, "Upload a CSV, describe what to predict, approve the two checkpoints, and get a tuned model with plain-language predictions."),
     h("ol", {},
-      h("li", {}, "G1: confirm the task spec the business agent derived from your description."),
+      h("li", {}, "G1: confirm the task spec the requirements agent derived from your description and the project documents."),
       h("li", {}, "G2: confirm the data profile and the cross-validation strategy."),
       h("li", {}, "Training, evaluation and deployment then run automatically.")),
     h("a", { class: "button", href: "#/new" }, "Start a new run")));
@@ -407,7 +407,7 @@ class RunView {
     };
 
     return card("Checkpoint G1 · confirm the task",
-      h("p", {}, "The business agent derived this from your description ",
+      h("p", {}, "The requirements agent derived this from your description and the project documents ",
         badge("info", "ⓘ", spec.source === "llm" ? "via LLM" : "via rules"), ". Correct anything that is wrong, then approve."),
       spec.open_questions?.length ? h("div", { role: "note" }, h("h3", {}, "Open questions"),
         h("ul", {}, spec.open_questions.map((q) => h("li", {}, q)))) : null,
@@ -416,6 +416,10 @@ class RunView {
         h("div", {}, field("id_column", "Row ID column", "Not used as a feature."),
           field("group_column", "Group column", "Rows sharing a value stay in one CV fold. None = let the profiler decide."))),
       field("primary", "Primary metric"),
+      spec.candidate_models?.length ? h("div", {}, h("h3", {}, "Model candidates (prefilter by hard constraints)"),
+        h("ul", {}, spec.candidate_models.map((m) => h("li", { class: "small" }, `${m.name}: ${m.reason}`))),
+        spec.excluded_models?.length ? h("ul", {}, spec.excluded_models.map((m) =>
+          h("li", { class: "small muted" }, `✕ ${m.name}: ${m.reason}`))) : null) : null,
       this.decisionControls("G1", save));
   }
 

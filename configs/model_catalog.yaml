@@ -1,0 +1,46 @@
+# Model portfolio for Phase 1 step 5 (prefilter) and Phase 4 (screening). docs/pipeline.md
+# One row per model. Only hard constraints from the prompt remove a model; the data decides the rest
+# empirically in Phase 4. LightGBM is never removed unless the user explicitly asks for other models.
+#   explainable: intrinsically interpretable (coefficients / rules), not post-hoc SHAP
+#   speed: training + inference cost class (fast | medium | slow)
+models:
+  - name: logreg
+    class: sklearn.linear_model.LogisticRegression
+    aliases: [logistic regression, logreg, linear model, lineares modell]
+    role: simple and explainable reference
+    explainable: true
+    cpu: true
+    categorical: false
+    class_weight: true
+    proba: true
+    speed: fast
+  - name: lightgbm
+    class: lightgbm.LGBMClassifier
+    aliases: [lightgbm, lgbm, gradient boosting]
+    role: default for tabular data, native categoricals and missing values
+    explainable: false
+    cpu: true
+    categorical: true
+    class_weight: true
+    proba: true
+    speed: fast
+  - name: catboost
+    class: catboost.CatBoostClassifier
+    aliases: [catboost]
+    role: strong on high-cardinality categoricals, slower with many classes
+    explainable: false
+    cpu: true
+    categorical: true
+    class_weight: true
+    proba: true
+    speed: slow
+  - name: extratrees
+    class: sklearn.ensemble.ExtraTreesClassifier
+    aliases: [extra trees, extratrees, extremely randomized trees]
+    role: robust, adds diversity for the ensemble
+    explainable: false
+    cpu: true
+    categorical: false
+    class_weight: true
+    proba: true
+    speed: medium

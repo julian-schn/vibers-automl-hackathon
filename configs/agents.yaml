@@ -20,7 +20,7 @@ defaults:
   reasoning_effort: null   # e.g. "none" for local reasoning models (qwen3.x) so they answer directly
 
 agents:
-  business: {}            # prompt + column names -> task_spec
+  requirements: {}        # prompt + project docs + CSV header -> task_spec (old name "business" still read)
   feature: {enabled: false}
   experimenter: {enabled: false}
   validator: {enabled: false}
