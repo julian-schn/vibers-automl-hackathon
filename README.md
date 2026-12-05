@@ -53,6 +53,19 @@ python baseline/baseline_model.py
 python baseline/evaluate.py --y-true path/to/val_labels.csv --y-pred path/to/val_predictions.csv
 ```
 
+## Tests
+
+```bash
+.venv/bin/python -m pytest -q            # everything (~20 s)
+.venv/bin/python -m pytest -m reuse -q   # whole pipeline on unrelated data only
+```
+
+The `reuse` tests run the complete workflow offline (no LLM) on a synthetic dataset
+(categoricals, dates, missing values, a constant column, class imbalance) and on `load_wine`.
+They expect a valid submission and a Macro-F1 above a majority-class Dummy. This is the
+evidence that nothing in the pipeline is specific to the retail dataset; run it after any
+change to profiling, features or modeling.
+
 ## Prediction File Format
 
 Your final predictions for [test_features.csv](./data/test_features.csv) must be a UTF-8 CSV with exactly `15,944` rows matching every `row_id` in `test_features.csv` and two columns:
