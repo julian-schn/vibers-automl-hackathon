@@ -72,9 +72,11 @@ async function renderAgents() {
   const list = document.getElementById("agent-list");
   try {
     const agents = await api.agents();
+    // read-only status: which agents call an LLM and which use their rule-based fallback
     clear(list).append(...agents.map((a) => h("li", {},
       h("span", {}, a.agent),
-      a.mode === "llm" ? badge("good", "●", a.model) : badge("", "○", "rules"))));
+      h("span", { class: a.mode === "llm" ? "agent-mode llm" : "agent-mode" },
+        a.mode === "llm" ? `LLM · ${a.model}` : "rule-based"))));
   } catch { /* sidebar is optional */ }
 }
 

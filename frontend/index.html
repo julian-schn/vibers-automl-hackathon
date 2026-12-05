@@ -26,8 +26,10 @@
         <button type="button" id="refresh-runs" class="ghost" aria-label="Refresh run list">Refresh</button>
       </div>
       <ul id="run-list" class="run-list"></ul>
-      <h2 class="agents-heading">Agents</h2>
-      <ul id="agent-list" class="agent-list"></ul>
+      <h2 class="agents-heading" id="agents-heading">Agents</h2>
+      <p class="small muted" id="agents-hint">How each agent decides. “rule-based” = no LLM key set, deterministic fallback.
+        Configure providers in <code>configs/agents.yaml</code>.</p>
+      <ul id="agent-list" class="agent-list" aria-labelledby="agents-heading" aria-describedby="agents-hint"></ul>
     </aside>
 
     <main id="main" tabindex="-1">
