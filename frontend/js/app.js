@@ -657,7 +657,21 @@ class RunView {
       downloadBlob(blob, `${run.model_id}_predictions.csv`);
     }));
 
+    const downloads = h("div", { class: "row", hidden: true },
+      h("a", { class: "button ghost", href: api.projectUrl(this.id), download: "" }, "Download project (zip)"),
+      h("a", { class: "button ghost", href: api.modelCardUrl(this.id), download: "" }, "Download model card"));
+    const cardText = h("details", { hidden: true }, h("summary", {}, "Model card"), h("pre", { class: "code wrap" }));
+    api.modelCard(this.id).then((text) => {
+      if (text == null) return;  // not built yet: keep the buttons hidden
+      downloads.hidden = false;
+      cardText.hidden = false;
+      cardText.querySelector("pre").textContent = text;
+    }).catch(() => {});
+
     this.el.predict.append(card("Use the model",
+      h("p", { class: "small muted" }, "Runnable project with predict CLI, model, input schema and tests; the model card has scores, false positive rates, cost and limits."),
+      downloads,
+      cardText,
       h("p", { class: "small muted" }, `Model ${model.model_id} · predicts ${model.target} (${model.classes.length} classes) · most influential inputs: ${model.drivers.join(", ")}`),
       h("div", { class: "field" }, h("label", { for: "rows" }, "Rows to classify (JSON)"),
         h("span", { class: "hint", id: "rows-hint" }, "Array of objects with the input columns. Missing columns are treated as missing values."),
