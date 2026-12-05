@@ -1,5 +1,7 @@
 // Tiny DOM helpers. All text goes through textContent (API data is untrusted).
 
+import { getLang } from "./i18n.js";
+
 export function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
@@ -38,12 +40,16 @@ export function clear(el) {
   return el;
 }
 
+// numbers and dates follow the UI language (read at format time, so a switch applies on re-render)
+const locale = () => (getLang() === "de" ? "de-DE" : "en-US");
+const fixed = (d) => ({ minimumFractionDigits: d, maximumFractionDigits: d });
+
 export const fmt = {
-  pct: (v, d = 0) => (v === null || v === undefined ? "–" : `${(v * 100).toFixed(d)}%`),
-  num: (v, d = 4) => (v === null || v === undefined ? "–" : Number(v).toFixed(d)),
-  int: (v) => (v === null || v === undefined ? "–" : Number(v).toLocaleString("en-US")),
-  time: (iso) => new Date(iso).toLocaleTimeString([], { hour12: false }),
-  dateTime: (iso) => new Date(iso).toLocaleString([], { hour12: false }),
+  pct: (v, d = 0) => (v === null || v === undefined ? "–" : Number(v).toLocaleString(locale(), { style: "percent", ...fixed(d) })),
+  num: (v, d = 4) => (v === null || v === undefined ? "–" : Number(v).toLocaleString(locale(), fixed(d))),
+  int: (v) => (v === null || v === undefined ? "–" : Number(v).toLocaleString(locale())),
+  time: (iso) => new Date(iso).toLocaleTimeString(locale(), { hour12: false }),
+  dateTime: (iso) => new Date(iso).toLocaleString(locale(), { hour12: false }),
   duration: (ms) => {
     const sec = Math.max(0, Math.round(ms / 1000));
     return sec < 60 ? `${sec}s` : `${Math.floor(sec / 60)}m ${String(sec % 60).padStart(2, "0")}s`;

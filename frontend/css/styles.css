@@ -77,6 +77,11 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-
 .app-header h1 { font-size: 1.125rem; margin: 0; }
 .app-header h1 a { color: var(--text); text-decoration: none; }
 .app-header nav { display: flex; gap: 0.5rem; }
+.lang-toggle { display: inline-flex; }
+.lang-toggle button { min-width: 2.5rem; padding-inline: 0.5rem; font-size: 0.8125rem; }
+.lang-toggle button:first-child { border-radius: 6px 0 0 6px; }
+.lang-toggle button:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
+.lang-toggle button[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
 .layout { display: grid; grid-template-columns: 260px 1fr; min-height: calc(100vh - 58px); }
 .sidebar { background: var(--surface); border-right: 1px solid var(--border); padding: 1rem; overflow-y: auto; }
 .sidebar-head { display: flex; justify-content: space-between; align-items: center; }

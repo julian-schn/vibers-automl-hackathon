@@ -1,7 +1,8 @@
 // Dependency-free SVG charts. Every chart ships with: an accessible name, a hover tooltip,
 // and a table view (<details>) so no value is reachable only by pointer or color.
 
-import { h, s, table } from "./dom.js";
+import { fmt, h, s, table } from "./dom.js";
+import { t } from "./i18n.js";
 
 // Sequential blue ramp (reference palette, steps 100..700) for magnitude.
 const SEQ = ["#cce3fd", "#b6d5f8", "#9dc8f7", "#84b9f3", "#6aabf1", "#519ced", "#338ced",
@@ -79,7 +80,7 @@ export function barChart({ title, items, max = 1, format = (v) => v.toFixed(2), 
     h("figcaption", { class: "visually-hidden" }, title),
     legend ? h("div", { class: "legend" }, legend) : null,
     svg,
-    tableView("Show as table", tableColumns, tableRows),
+    tableView(t("chart.show_table"), tableColumns, tableRows),
   );
 }
 
@@ -91,10 +92,10 @@ export function confusionHeatmap({ labels, matrix }) {
   const width = left + n * cell + 8, height = top + n * cell + 8;
   const short = (l) => l.replace(/^[A-Z]+_/, "");
   const svg = s("svg", { viewBox: `0 0 ${width} ${height}`, width, role: "img",
-    "aria-label": "Confusion matrix, row-normalized: rows are true classes, columns are predicted classes" });
+    "aria-label": t("chart.confusion_aria") });
 
-  svg.append(s("text", { x: left + (n * cell) / 2, y: 12, "text-anchor": "middle" }, "Predicted →"));
-  svg.append(s("text", { x: 10, y: top - 8 }, "True ↓"));
+  svg.append(s("text", { x: left + (n * cell) / 2, y: 12, "text-anchor": "middle" }, t("chart.predicted")));
+  svg.append(s("text", { x: 10, y: top - 8 }, t("chart.true")));
   labels.forEach((l, j) => {
     const cx = left + j * cell + cell / 2;
     svg.append(s("text", { x: cx, y: top - 8, "text-anchor": "start", transform: `rotate(-60 ${cx} ${top - 8})` }, short(l)));
@@ -108,26 +109,26 @@ export function confusionHeatmap({ labels, matrix }) {
         class: "cell", x: left + j * cell, y: top + i * cell, width: cell, height: cell,
         fill: v === 0 ? "var(--surface-2)" : seqColor(share), rx: 2,
       });
-      bindTooltip(rect, [`${(share * 100).toFixed(1)}% (${v.toLocaleString("en-US")})`,
-        `true ${labels[i]} → predicted ${labels[j]}`]);
+      bindTooltip(rect, [`${fmt.pct(share, 1)} (${fmt.int(v)})`,
+        t("chart.cell_tip", { truth: labels[i], predicted: labels[j] })]);
       svg.append(rect);
       if (i === j && cell >= 26 && share >= 0.995) { /* full diagonal is common; keep quiet */ }
     });
   });
 
   const legend = h("div", { class: "legend" },
-    h("span", {}, "Share of true class: "),
-    h("span", {}, h("span", { class: "swatch", style: `background:${ramp()[0]}` }), "low"),
-    h("span", {}, h("span", { class: "swatch", style: `background:${ramp()[SEQ.length - 1]}` }), "high"),
-    h("span", {}, h("span", { class: "swatch", style: "background:var(--surface-2);border:1px solid var(--border)" }), "none"),
+    h("span", {}, t("chart.share_legend")),
+    h("span", {}, h("span", { class: "swatch", style: `background:${ramp()[0]}` }), t("chart.low")),
+    h("span", {}, h("span", { class: "swatch", style: `background:${ramp()[SEQ.length - 1]}` }), t("chart.high")),
+    h("span", {}, h("span", { class: "swatch", style: "background:var(--surface-2);border:1px solid var(--border)" }), t("chart.none")),
   );
 
-  const cols = [{ key: "true", label: "true \\ predicted" },
+  const cols = [{ key: "true", label: t("chart.corner") },
     ...labels.map((l, j) => ({ key: j, label: short(l), num: true }))];
   const rows = matrix.map((r, i) => ({ true: labels[i], ...Object.fromEntries(r.map((v, j) => [j, v])) }));
   return h("figure", { class: "chart" },
-    h("figcaption", { class: "visually-hidden" }, "Confusion matrix"),
-    legend, svg, tableView("Show counts as table", cols, rows));
+    h("figcaption", { class: "visually-hidden" }, t("eval.confusion")),
+    legend, svg, tableView(t("chart.show_counts"), cols, rows));
 }
 
 function truncate(text, n) {

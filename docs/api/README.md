@@ -50,6 +50,7 @@ Generate a typed client, e.g. `npx openapi-typescript docs/api/openapi.json -o s
                              GET  /runs/{id}/submission      (CSV download, if test set given)
  8. use the model            POST /models/{model_id}/predict  {rows:[{...}], top_k, explain}
                              POST /models/{model_id}/predict/batch  (CSV in, CSV out)
+    (German UI text)         lang: "de" / ?lang=de on predict, batch and summary (see Localization)
 ```
 
 Validation split (AGENTS.md section 4, pipeline.md Beschluss #1): stratified k-fold by default.
@@ -295,6 +296,28 @@ serve it. It is written after the submission check, so a run whose submission fa
   to `defaults` in `configs/agents.yaml`. Without them the card says `no price configured`.
 - Gotcha: the deployment phase's own runtime is still running when the card is written, so its
   entry under "Runtime per phase" is partial or missing.
+
+### Localization
+
+The UI ships in English and German (`EN | DE` toggle in the header, #43). The API takes the
+language for the text it generates for users; every default is `en`, so older clients are unchanged.
+
+- `POST /models/{model_id}/predict`: `lang: "en" | "de"` in the JSON body. With `de` the template
+  explanation reads `Vorhersage A mit 90 % Sicherheit (…)` and the LLM is told to answer in German.
+- `POST /models/{model_id}/predict/batch?lang=de`: accepted for symmetry; the CSV holds ids and
+  labels only, so its content does not change.
+- `POST /runs/{id}/summary?lang=de`: German summary, cached as `summary_de.json` next to the
+  English `summary.json` (one LLM call per run and language).
+- Any other value is a 422.
+- Stays English: model card, gate reasons, decision log and agent reasoning, backend error
+  messages, the CLI, and ML terms in the UI (Macro-F1, Balanced Accuracy, FPR, CV, Go/No-Go).
+
+Frontend: `frontend/js/i18n.js` exports `t(key, vars)` (`{name}` placeholders; falls back to
+English, then to the key), `getLang()` and `setLang()`. The first language is the stored choice
+(`localStorage.lang`), else `de` when `navigator.language` starts with `de`, else `en`.
+`fmt` in `dom.js` formats numbers and times as `de-DE` or `en-US`. To add a UI string, add the
+key to both `frontend/js/locales/en.js` and `de.js` and use `t("screen.key")` (or
+`data-i18n="screen.key"` in `index.html`); `tests/test_i18n.py` fails on missing or unmatched keys.
 
 ## SSE events
 

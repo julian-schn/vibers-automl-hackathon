@@ -819,6 +819,102 @@
         }
       }
     },
+    "/runs/{run_id}/summary": {
+      "post": {
+        "tags": [
+          "runs"
+        ],
+        "summary": "Explain the completed run in plain English (or German with ?lang=de)",
+        "operationId": "summary_runs__run_id__summary_post",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "en",
+                "de"
+              ],
+              "type": "string",
+              "default": "en",
+              "title": "Lang"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunSummary"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/runs/{run_id}/submission/preview": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "summary": "Preview up to five saved predictions",
+        "operationId": "submission_preview_runs__run_id__submission_preview_get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/runs/{run_id}/model-card": {
       "get": {
         "tags": [
@@ -1023,6 +1119,20 @@
             "schema": {
               "type": "string",
               "title": "Model Id"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "en",
+                "de"
+              ],
+              "type": "string",
+              "default": "en",
+              "title": "Lang"
             }
           }
         ],
@@ -2302,6 +2412,15 @@
             "type": "boolean",
             "title": "Explain",
             "default": true
+          },
+          "lang": {
+            "type": "string",
+            "enum": [
+              "en",
+              "de"
+            ],
+            "title": "Lang",
+            "default": "en"
           }
         },
         "type": "object",
@@ -2743,6 +2862,57 @@
           "failed"
         ],
         "title": "RunStatus"
+      },
+      "RunSummary": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "llm",
+              "disabled",
+              "unavailable"
+            ],
+            "title": "Source"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokens"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source"
+        ],
+        "title": "RunSummary"
       },
       "Scope": {
         "properties": {

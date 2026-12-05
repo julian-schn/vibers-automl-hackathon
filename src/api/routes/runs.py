@@ -164,12 +164,12 @@ def submission(run_id: str):
                         filename=f"{run_id}_submission.csv")
 
 
-@router.post("/{run_id}/summary", response_model=RunSummary, summary="Explain the completed run in plain English")
-def summary(run_id: str):
+@router.post("/{run_id}/summary", response_model=RunSummary, summary="Explain the completed run in plain English (or German with ?lang=de)")
+def summary(run_id: str, lang: Literal["en", "de"] = "en"):
     run = _run(run_id)
     if run.status != RunStatus.completed:
         raise HTTPException(409, "Run is still in progress" if run.status != RunStatus.failed else "Run failed")
-    return summarize_run(run)
+    return summarize_run(run, lang)
 
 
 @router.get("/{run_id}/submission/preview", summary="Preview up to five saved predictions")

@@ -64,7 +64,7 @@ def _frame(df: pd.DataFrame, meta: dict) -> pd.DataFrame:
 
 
 def predict_rows(model_id: str, rows: list[dict[str, Any]], top_k: int = 3, explain_: bool = True,
-                 ctx: AgentContext | None = None, check: bool = True) -> PredictResponse:
+                 ctx: AgentContext | None = None, check: bool = True, lang: str = "en") -> PredictResponse:
     model, meta = load_model(model_id)
     ctx = ctx or AgentContext()
     df = pd.DataFrame(rows)
@@ -84,7 +84,7 @@ def predict_rows(model_id: str, rows: list[dict[str, Any]], top_k: int = 3, expl
         if explain_:
             drivers = [(c, rows[i].get(c)) for c in meta["drivers"][:3]]
             runner = next(((t.label, t.probability) for t in top if t.label != label), None)
-            text = explain(label, conf, runner, drivers, ctx, use_llm=i < MAX_LLM_EXPLANATIONS)
+            text = explain(label, conf, runner, drivers, ctx, use_llm=i < MAX_LLM_EXPLANATIONS, lang=lang)
         preds.append(Prediction(
             row_id=str(rows[i][id_col]) if id_col and id_col in rows[i] else None,
             label=label, confidence=conf, top_k=top, explanation=text,

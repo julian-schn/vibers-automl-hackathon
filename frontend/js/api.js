@@ -1,5 +1,7 @@
 // Thin wrapper around the backend API (same origin; see docs/api/README.md).
 
+import { getLang } from "./i18n.js";
+
 export class ApiError extends Error {
   constructor(status, detail) {
     super(typeof detail === "string" ? detail : JSON.stringify(detail));
@@ -57,7 +59,7 @@ export const api = {
   experiments: (id) => request("GET", `/runs/${id}/experiments`),
   evaluation: (id) => optional(`/runs/${id}/evaluation`),
   decision: (id) => optional(`/runs/${id}/decision`),
-  runSummary: (id) => request("POST", `/runs/${id}/summary`),
+  runSummary: (id) => request("POST", `/runs/${id}/summary?lang=${getLang()}`),
   submissionPreview: (id) => optional(`/runs/${id}/submission/preview`),
   submissionUrl: (id) => `/runs/${id}/submission`,
 
@@ -70,11 +72,11 @@ export const api = {
   },
 
   model: (id) => optional(`/models/${id}`),
-  predict: (id, body) => request("POST", `/models/${id}/predict`, body),
+  predict: (id, body) => request("POST", `/models/${id}/predict`, { ...body, lang: getLang() }),
   predictBatch: async (id, file) => {
     const fd = new FormData();
     fd.append("file", file);
-    const res = await request("POST", `/models/${id}/predict/batch`, fd, { raw: true });
+    const res = await request("POST", `/models/${id}/predict/batch?lang=${getLang()}`, fd, { raw: true });
     return res.blob();
   },
 };
