@@ -56,6 +56,7 @@ export const api = {
   profile: (id) => optional(`/runs/${id}/profile`),
   experiments: (id) => request("GET", `/runs/${id}/experiments`),
   evaluation: (id) => optional(`/runs/${id}/evaluation`),
+  decision: (id) => optional(`/runs/${id}/decision`),
   submissionUrl: (id) => `/runs/${id}/submission`,
 
   model: (id) => optional(`/models/${id}`),

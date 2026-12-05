@@ -243,16 +243,17 @@ class RunView {
   async refresh() {
     const run = await api.run(this.id);
     const gate = (g) => run.gates.find((x) => x.id === g).status;
-    const [spec, profile, experiments, evaluation, model, dataset] = await Promise.all([
+    const [spec, profile, experiments, evaluation, model, dataset, decision] = await Promise.all([
       api.taskSpec(this.id),
       gate("G1") === "passed" || gate("G2") !== "pending" ? api.profile(this.id) : null,
       api.experiments(this.id),
       ["G4", "G5"].some((g) => gate(g) !== "pending") ? api.evaluation(this.id) : null,
       run.model_id ? api.model(run.model_id) : null,
       this.data.dataset ?? api.dataset(run.dataset_id).catch(() => null),
+      ["G4", "G5"].some((g) => gate(g) !== "pending") || run.rollbacks ? api.decision(this.id) : null,
     ]);
     const prevModel = this.data.run?.model_id;
-    this.data = { run, spec, profile, experiments, evaluation, model, dataset };
+    this.data = { run, spec, profile, experiments, evaluation, model, dataset, decision };
     this.renderProgress();
     this.renderGate();
     this.renderProfile();
@@ -582,6 +583,31 @@ class RunView {
       h("div", { class: "stack" },
         h("div", {}, h("h3", {}, "F1 per class"), f1Chart),
         h("div", {}, h("h3", {}, "Confusion matrix"), confusionHeatmap({ labels: evaluation.labels, matrix: evaluation.confusion_matrix }))),
+    ));
+    this.renderDecision();
+  }
+
+  // validator Go / No-Go (#31): decision.json
+  renderDecision() {
+    const d = this.data.decision;
+    if (!d) return;
+    const go = d.verdict === "go";
+    const action = { deploy: "deploy", rollback: `roll back to ${(d.rollback_phase || "").replaceAll("_", " ")}`,
+      ship_best_so_far: "ship the best model so far" }[d.action] || d.action;
+    const status = { met: ["good", "✓"], not_met: ["bad", "✕"], not_measured: ["warn", "–"] };
+    this.el.evaluation.append(card("Validator decision",
+      h("p", {}, badge(go ? "good" : "bad", go ? "✓" : "✕", go ? "Go" : "No-Go"), ` → ${action}`,
+        d.rollbacks_used ? h("span", { class: "muted" }, ` (rollbacks used: ${d.rollbacks_used} of 1)`) : null),
+      h("p", { class: "small" }, d.reason),
+      h("h3", {}, "Success criteria"),
+      h("ul", { class: "gates", "aria-label": "Success criteria" },
+        d.criteria.map((c) => h("li", {}, badge(...status[c.status], `${c.name.replaceAll("_", " ")}: ${c.status.replaceAll("_", " ")}`),
+          h("span", { class: "small muted" }, ` ${c.detail}`)))),
+      h("h3", {}, "Leakage findings"),
+      d.leakage_findings.length
+        ? h("ul", { "aria-label": "Leakage findings" }, d.leakage_findings.map((f) => h("li", { class: "small" },
+          badge(f.severity === "hard" ? "bad" : "warn", f.severity === "hard" ? "✕" : "!", f.severity), ` ${f.detail}`)))
+        : h("p", { class: "small muted" }, "No leakage found."),
     ));
   }
 

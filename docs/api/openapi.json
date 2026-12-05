@@ -698,6 +698,48 @@
         }
       }
     },
+    "/runs/{run_id}/decision": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "summary": "Validator Go / No-Go: reason, rollback phase, success criteria, leakage findings",
+        "operationId": "decision_runs__run_id__decision_get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Decision"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/runs/{run_id}/feature-plan": {
       "get": {
         "tags": [
@@ -1400,6 +1442,39 @@
         "title": "Constraints",
         "description": "Hard constraints stated by the user; only these remove models in the Phase 1 prefilter."
       },
+      "Criterion": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "enum": [
+              "target_metric",
+              "runtime",
+              "tokens"
+            ],
+            "title": "Name"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "met",
+              "not_met",
+              "not_measured"
+            ],
+            "title": "Status"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "status",
+          "detail"
+        ],
+        "title": "Criterion"
+      },
       "DatasetMeta": {
         "properties": {
           "dataset_id": {
@@ -1490,6 +1565,96 @@
           "preview"
         ],
         "title": "DatasetPreview"
+      },
+      "Decision": {
+        "properties": {
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "go",
+              "no_go"
+            ],
+            "title": "Verdict"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "deploy",
+              "rollback",
+              "ship_best_so_far"
+            ],
+            "title": "Action",
+            "description": "deploy on Go; rollback on the first No-Go; ship_best_so_far once the rollback is used"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "rollback_phase": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "data_preparation",
+                  "modeling"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rollback Phase"
+          },
+          "drop_features": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Drop Features",
+            "description": "columns removed on a leakage rollback"
+          },
+          "criteria": {
+            "items": {
+              "$ref": "#/components/schemas/Criterion"
+            },
+            "type": "array",
+            "title": "Criteria"
+          },
+          "leakage_findings": {
+            "items": {
+              "$ref": "#/components/schemas/LeakageFinding"
+            },
+            "type": "array",
+            "title": "Leakage Findings"
+          },
+          "context": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Context",
+            "description": "cv_report fields from #30 (fpr, fold_spread, ...); None = not measured"
+          },
+          "rollbacks_used": {
+            "type": "integer",
+            "title": "Rollbacks Used",
+            "default": 0
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "rules",
+              "llm"
+            ],
+            "title": "Source",
+            "default": "rules"
+          }
+        },
+        "type": "object",
+        "required": [
+          "verdict",
+          "action",
+          "reason"
+        ],
+        "title": "Decision"
       },
       "DropCandidate": {
         "properties": {
@@ -1799,6 +1964,53 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "LeakageFinding": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "fixed_check",
+              "validator_check",
+              "single_feature",
+              "importance_share",
+              "llm_review"
+            ],
+            "title": "Source"
+          },
+          "feature": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feature",
+            "description": "raw input column or feature name; None for structural checks"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "hard",
+              "suspect"
+            ],
+            "title": "Severity",
+            "description": "hard = leakage, forces No-Go; suspect = shown to the user, does not block"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "severity",
+          "detail"
+        ],
+        "title": "LeakageFinding"
       },
       "Metric": {
         "properties": {

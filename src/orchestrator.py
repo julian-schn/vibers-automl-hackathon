@@ -23,6 +23,8 @@ from src.agents.profiler import run_profiler
 from src.agents.validator import recompute, robustness_check, validate, validate_submission
 from src.config import ROOT, get_settings
 from src.llm.client import TokenMeter
+from src.evaluation.decision import decide_go, log_decision, success_criteria
+from src.evaluation.leakage_audit import audit_leakage
 from src.evaluation.report import evaluation_markdown
 from src.evaluation.score import confusion
 from src.models.catalog import DEFAULT_MODEL
@@ -185,14 +187,24 @@ class Orchestrator:
     # ---------- driver ----------
     def advance(self) -> Run:
         try:
-            for gate_id, phase, phase_fn in [("G1", Phase.bu, self.business), ("G2", Phase.du, self.data_understanding),
-                                             ("G3", Phase.dp, self.data_preparation), ("G4", Phase.mod, self.modeling),
-                                             ("G5", Phase.eval, self.evaluation)]:
-                if self._passed(gate_id) or (gate_id == "G4" and _gate(self.run, "G4").status == GateStatus.failed):
-                    continue
-                if self._timed(phase, phase_fn) == "pause":
-                    return self.run
-                self._check_time(phase)
+            rolled_back = True
+            while rolled_back:  # a No-Go resets gates from the rollback phase on (at most once, see evaluation)
+                rolled_back = False
+                for gate_id, phase, phase_fn in [("G1", Phase.bu, self.business),
+                                                 ("G2", Phase.du, self.data_understanding),
+                                                 ("G3", Phase.dp, self.data_preparation),
+                                                 ("G4", Phase.mod, self.modeling),
+                                                 ("G5", Phase.eval, self.evaluation)]:
+                    if self._passed(gate_id) or (gate_id in ("G4", "G5")
+                                                 and _gate(self.run, gate_id).status == GateStatus.failed):
+                        continue
+                    outcome = self._timed(phase, phase_fn)
+                    if outcome == "pause":
+                        return self.run
+                    if outcome == "rollback":
+                        rolled_back = True
+                        break
+                    self._check_time(phase)
             self._timed(Phase.dep, self.deployment)
         except Exception as e:
             log.exception("run %s failed", self.run.id)
@@ -265,6 +277,11 @@ class Orchestrator:
         X, y = self._X(df, spec), df[spec.target].astype(str)
         ablation: list[dict] = []
         plan = plan_features(profile, self.ctx, spec=spec, X=X, y=y, folds=folds, ablation_out=ablation)
+        rb = self.dir / "rollback.json"  # leakage No-Go (#31): drop the columns the audit flagged
+        if rb.exists() and (extra := store.read_json(rb).get("drop_features")):
+            plan["drop"] = sorted(set(plan["drop"]) | set(extra))
+            self.ctx.decide("feature", "Rollback: drop leaking columns", ", ".join(extra),
+                            rationale=["the validator's leakage audit flagged them (leakage_audit.json)"])
         store.write_json(self.dir / "feature_plan.json", plan)
         n_features = self._write_feature_artifacts(X, plan, ablation)
         checks = leakage_checks(X, y, folds, plan)
@@ -382,9 +399,31 @@ class Orchestrator:
         report.robustness = self._robustness(df, best_cfg, report)
         (self.dir / "evaluation_report.md").write_text(evaluation_markdown(report, spec.target))
         store.write_json(self.dir / "cv_report.json", report.model_dump())
-        hard = ["target_not_in_features", "transforms_fit_in_fold"]
-        failed = [k for k in hard if not checks[k]]
-        self._gate("G5", not failed, "all hard checks green" if not failed else f"failed: {failed}")
+        return self._go_no_go(spec, df, folds, checks)
+
+    def _go_no_go(self, spec: TaskSpec, df: pd.DataFrame, folds: np.ndarray, checks: dict[str, bool]):
+        """Leakage audit + success criterion -> decision.json; G5 = the decision; at most one rollback (#31)."""
+        fs_path = self.dir / "feature_set.json"
+        audit = audit_leakage(self._X(df, spec), df[spec.target].astype(str), folds,
+                              store.read_json(self.dir / "feature_plan.json"),
+                              store.read_json(fs_path) if fs_path.exists() else None, self.ctx)
+        store.write_json(self.dir / "leakage_audit.json", audit.model_dump(mode="json"))
+        cv = store.read_json(self.dir / "cv_report.json")
+        criteria = success_criteria(cv, spec, self._elapsed(), self.ctx.meter.total)
+        d = decide_go(audit, criteria, checks, self.run.rollbacks, cv)
+        store.write_json(self.dir / "decision.json", d.model_dump(mode="json"))
+        log_decision(d, self.ctx)
+        self._gate("G5", d.verdict == "go", d.reason, hard=False)
+        if d.action != "rollback":
+            return None  # Go, or No-Go after the one rollback: deploy the best model so far
+        self.run.rollbacks += 1
+        store.write_json(self.dir / "rollback.json", {"to_phase": d.rollback_phase, "reason": d.reason,
+                                                      "drop_features": d.drop_features})
+        reset = ["G3", "G4", "G5"] if d.rollback_phase == Phase.dp.value else ["G4", "G5"]
+        for g in reset:
+            _gate(self.run, g).status, _gate(self.run, g).reason = GateStatus.pending, f"rollback: {d.reason}"
+        store.save_run(self.run)
+        return "rollback"
 
     def deployment(self):
         self._enter(Phase.dep)

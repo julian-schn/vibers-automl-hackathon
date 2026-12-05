@@ -9,6 +9,7 @@ from sse_starlette.sse import EventSourceResponse
 from src import jobs, store
 from src.api.deps import not_found
 from src.orchestrator import create_run, decide_gate
+from src.schemas.decision import Decision
 from src.schemas.experiment import CVReport, Experiment
 from src.schemas.profile import Profile
 from src.schemas.run import Event, GateDecision, GateStatus, Run, RunCreate, RunStatus
@@ -141,6 +142,12 @@ def experiments(run_id: str):
 @router.get("/{run_id}/evaluation", response_model=CVReport, summary="CV metrics, per-class F1, confusion matrix")
 def evaluation(run_id: str):
     return store.read_json(_artifact(run_id, "cv_report.json"))
+
+
+@router.get("/{run_id}/decision", response_model=Decision,
+            summary="Validator Go / No-Go: reason, rollback phase, success criteria, leakage findings")
+def decision(run_id: str):
+    return store.read_json(_artifact(run_id, "decision.json"))
 
 
 @router.get("/{run_id}/feature-plan", response_model=dict[str, Any])

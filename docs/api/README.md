@@ -211,6 +211,27 @@ each one is an agent decision with `inputs.before` / `inputs.after`.
   `/predict` are unweighted; only `label` and `submission.csv` use the weights. Model `meta.json`
   gains `class_weights` and `members`. An ensemble is saved as `src.models.ensemble.MeanEnsemble`.
 
+### Phase 5 leakage audit and Go / No-Go (#31)
+
+`GET /runs/{id}/decision` returns `decision.json`: `verdict` (`go` / `no_go`), `action`
+(`deploy` / `rollback` / `ship_best_so_far`), `reason`, `rollback_phase`, `criteria[]`
+(`target_metric`, `runtime`, `tokens`, each `met` / `not_met` / `not_measured`) and
+`leakage_findings[]`. It returns 409 until evaluation has run. `leakage_audit.json` sits next to it
+in the run folder; it has no endpoint of its own.
+
+- G5 now follows the decision and is soft. A No-Go rolls back once (`run.rollbacks`): leakage goes
+  back to data preparation, and the flagged columns are added to `feature_plan.drop` through
+  `rollback.json`; a result below the baseline goes back to modeling. A second No-Go deploys the best
+  model so far and leaves G5 `failed`. Gates reset by a rollback show `pending` with reason `rollback: …`.
+- Only hard findings block a run: a failed fixed check, or one column that predicts the target
+  alone with out-of-fold accuracy ≥ 0.99. A column holding ≥ 60 % of the single-column signal and LLM
+  review findings are only `suspect`. Runtime and token overruns are reported but never block, because
+  a rollback would spend more of both.
+- Gotcha: a modeling rollback reruns with the same seed, so it usually gives the same result and
+  ships after the second No-Go. The rollback is meant to fix leakage.
+- `decision.context` reads the #30 fields of `cv_report.json` (`fpr.macro`, `fold_spread`,
+  `weakest_classes`, `baseline_gap`, `robustness`) when they are present; `null` = not measured.
+
 ## SSE events
 
 `GET /runs/{id}/events` sends `event: <type>`, `id: <n>`, `data: <Event JSON>`:
