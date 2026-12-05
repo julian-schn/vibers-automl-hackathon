@@ -5,3 +5,4 @@ __pycache__/
 .env
 outputs/
 .DS_Store
+.playwright-mcp/
