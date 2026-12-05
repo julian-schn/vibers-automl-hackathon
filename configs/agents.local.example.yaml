@@ -17,8 +17,6 @@ defaults:
 agents:
   business:                       # prompt -> task spec: worth a strong model, runs once per run
     model: anthropic/claude-sonnet-4.5
-  profiler:                       # stats -> hypotheses: cheap model is fine
-    model: openai/gpt-4o-mini
   translator:                     # one explanation per predicted row: cheap and fast, or local
     base_url: http://localhost:11434/v1
     model: qwen3.5:9b

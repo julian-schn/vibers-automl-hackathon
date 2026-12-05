@@ -50,10 +50,21 @@ Generate a typed client, e.g. `npx openapi-typescript docs/api/openapi.json -o s
                              POST /models/{model_id}/predict/batch  (CSV in, CSV out)
 ```
 
-Validation split (AGENTS.md section 4): stratified k-fold by default. A grouping key the profiler
-only *guesses* (`profile.cv_strategy.robustness_group_column`) is not used for the main score;
-the `full` preset re-scores the best config on folds grouped by it and returns that as
-`evaluation.robustness`. A `group_column` set in the task spec at G1 makes the main split grouped.
+Validation split (AGENTS.md section 4, pipeline.md Beschluss #1): stratified k-fold by default.
+The main split becomes grouped only when (a) the task spec names a `group_column` at G1, or
+(b) more than 20 % of test rows carry a value of a categorical key that never occurs in train
+(`profile.quality.test_overlap.unseen_share`); validation must then face new groups like the
+test set does. A key that only *looks* like a grouping key by name
+(`profile.cv_strategy.robustness_group_column`) is re-scored grouped on the `full` preset and
+returned as `evaluation.robustness`. Without a test dataset, rule (b) cannot fire.
+
+The profiler (Phase 2) is a script, not an LLM agent. It only *marks* ballast
+(`profile.drop_candidates` with reason `constant | near_constant | identical | id`,
+`profile.duplicates` for repeated rows); data preparation decides what to remove, and duplicate
+rows are never merged. `profile.scope` says whether training uses all labelled rows or a
+stratified sample: a preset's `sample_rows` and `max_memory_mb` (`configs/base.yaml`) are the
+budget, and classes under 30 rows are never sampled down. An ID is an integer or text column
+where at least 99 % of rows hold a distinct value; unique floats count as measurements.
 
 `budget_preset: "quick"` (default) finishes in ~45 s on the full train set — use it while developing.
 `"full"` is the submission-quality run.
@@ -124,6 +135,9 @@ defaults:
 
 Gotcha: without `reasoning_effort: none`, qwen3.x returns an empty answer and the agent falls
 back to rules (visible as `llm: error` in the log).
+
+There is no `profiler` agent to configure: Phase 2 never calls an LLM. An old `profiler:` entry
+in `agents.local.yaml` is ignored.
 
 `GET /agents` shows which agents are live (`mode: "llm"`) or on fallback.
 

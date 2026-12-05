@@ -1,62 +1,60 @@
-"""Phase 2 agent: script computes the profile; LLM (optional) adds hypotheses from stats only."""
+"""Phase 2: the profiler is a script, not an LLM agent (docs/pipeline.md). It reports its choices as
+decisions so the reasoning trail shows why rows were sampled, columns marked and the CV split chosen."""
 
 from __future__ import annotations
 
 import pandas as pd
-from pydantic import BaseModel
 
-from src.agents.base import AgentContext, try_llm
+from src.agents.base import AgentContext
 from src.pipeline.profile import build_profile
 from src.schemas.profile import Profile
 from src.schemas.task_spec import TaskSpec
 
-SYSTEM = ("You are a data scientist. From the dataset profile statistics, list up to 5 short, "
-          "testable feature-engineering hypotheses. Do not invent columns.")
 
-
-class _Hypotheses(BaseModel):
-    hypotheses: list[str]
-
-
-def run_profiler(df: pd.DataFrame, spec: TaskSpec, ctx: AgentContext) -> Profile:
-    profile = build_profile(df, spec.target, spec.id_column, spec.group_column, seed=ctx.seed)
-    compact = {
-        "target": profile.target.model_dump(),
-        "columns": [c.model_dump(exclude={"top_value_ratio"}) for c in profile.columns],
-        "quality": profile.quality.model_dump(),
-    }
-
-    def ask(llm):
-        import json
-        return llm.chat_json(SYSTEM, json.dumps(compact), _Hypotheses, ctx.meter)
-
-    if (h := try_llm("profiler", ctx, ask)) is not None:
-        profile.hypotheses = profile.hypotheses + h.hypotheses[:5]
+def run_profiler(df: pd.DataFrame, spec: TaskSpec, ctx: AgentContext, test: pd.DataFrame | None = None,
+                 max_rows: int | None = None, max_memory_mb: float | None = None) -> Profile:
+    profile = build_profile(df, spec.target, spec.id_column, spec.group_column, seed=ctx.seed, test=test,
+                            max_rows=max_rows, max_memory_mb=max_memory_mb)
     _explain(profile, ctx)
     return profile
 
 
 def _explain(p: Profile, ctx: AgentContext) -> None:
+    if (sc := p.scope) is not None:
+        ctx.decide("profiler", "Scope the data to the budget",
+                   f"sample ~{sc.rows_used:,} of {sc.rows_labelled:,} rows" if sc.sampled
+                   else f"use all {sc.rows_labelled:,} labelled rows",
+                   rationale=[sc.reason, f"{sc.memory_mb:,.0f} MB in memory"],
+                   alternatives=[("random sample", "could lose rare classes entirely")] if sc.sampled else [],
+                   inputs={"max_rows": sc.max_rows, "max_memory_mb": sc.max_memory_mb})
     if p.quality.missing_target:
         ctx.decide("profiler", "Handle rows without a label", f"exclude {p.quality.missing_target:,} rows",
                    rationale=[f"{p.quality.missing_target:,} rows have no value in '{p.target.name}'",
                               "they cannot be used for training or scoring; they are kept in the dataset file"],
                    alternatives=[("impute the label", "would invent ground truth")])
-    by_name = {c.name: c for c in p.columns}
-    reasons = []
-    for c in p.drop:
-        col = by_name.get(c)
-        if c in p.quality.near_constant and col:
-            reasons.append(f"{c}: near-constant, top value covers {col.top_value_ratio:.2%} of rows")
-        elif any(c in g[1:] for g in p.quality.duplicate_columns):
-            twin = next(g[0] for g in p.quality.duplicate_columns if c in g[1:])
-            reasons.append(f"{c}: identical to '{twin}'")
-        elif col and col.type == "id":
-            reasons.append(f"{c}: every value unique, behaves like an identifier")
-    ctx.decide("profiler", "Drop uninformative columns",
-               f"drop {len(p.drop)} of {len(p.columns)} columns" if p.drop else "keep all columns",
-               rationale=reasons or ["no near-constant, duplicate or id-like columns found"],
+    labels = {"constant": "constant", "near_constant": "near-constant", "identical": "duplicate column", "id": "identifier"}
+    reasons = [f"{d.column}: {labels[d.reason]}, {d.detail}" for d in p.drop_candidates]
+    ctx.decide("profiler", "Mark uninformative columns",
+               f"mark {len(p.drop_candidates)} of {len(p.columns)} columns" if p.drop_candidates else "nothing to mark",
+               rationale=(reasons or ["no constant, duplicate or id-like columns found"])
+               + ["marked only: data preparation decides what to remove"],
                inputs={"n_rows": p.n_rows, "n_cols": p.n_cols})
+
+    d = p.duplicates
+    if d.exact_rows:
+        ctx.decide("profiler", "Handle duplicate rows", f"keep all {d.exact_rows:,} repeated rows",
+                   rationale=[f"{d.groups:,} feature combinations occur more than once; "
+                              f"{d.conflicting_label_groups:,} of them with different labels",
+                              "duplicates stay so training weighs rows like the test set does (Beschluss #13)"],
+                   alternatives=[("merge duplicates", "would change class weights relative to the test set")])
+
+    if (ov := p.quality.test_overlap) is not None:
+        new = sorted(ov.unseen_share.items(), key=lambda kv: -kv[1])[:5]
+        ctx.decide("profiler", "Compare test set with training data",
+                   f"{ov.rows_in_train:.1%} of test rows occur exactly in train",
+                   rationale=[f"{ov.test_rows:,} test rows"]
+                   + ([f"{c}: {v:.1%} of test rows have an unseen value" for c, v in new]
+                      or ["every test category also occurs in train"]))
 
     cv = p.cv_strategy
     if cv.kind == "stratified_group":

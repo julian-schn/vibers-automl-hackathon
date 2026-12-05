@@ -7,7 +7,6 @@ so a run can stop for approval and be resumed by a later job.
 from __future__ import annotations
 
 import logging
-import math
 import time
 from typing import Any
 
@@ -26,6 +25,7 @@ from src.config import get_settings
 from src.evaluation.score import confusion
 from src.models.train_cv import fit_full, train_cv
 from src.pipeline.folds import make_folds
+from src.pipeline.profile import stratified_sample
 from src.schemas.experiment import CVReport
 from src.schemas.profile import CVStrategy, Profile
 from src.schemas.run import Gate, GateStatus, Phase, Run, RunCreate, RunStatus
@@ -168,18 +168,23 @@ class Orchestrator:
         df = store.load_dataset(self.run.dataset_id)
         if spec.target not in df.columns:
             raise ValueError(f"target '{spec.target}' not in dataset")
-        profile = run_profiler(df, spec, self.ctx)
+        test = store.load_dataset(self.run.test_dataset_id) if self.run.test_dataset_id else None
+        profile = run_profiler(df, spec, self.ctx, test=test, max_rows=self.preset.get("sample_rows"),
+                               max_memory_mb=self.preset.get("max_memory_mb"))
         store.write_json(self.dir / "profile.json", profile.model_dump(mode="json"))
         summary = {"cv_strategy": profile.cv_strategy.model_dump(), "drop": profile.drop,
+                   "scope": profile.scope.model_dump() if profile.scope else None,
                    "n_classes": profile.target.n_classes, "imbalance_ratio": profile.target.imbalance_ratio}
         return "pause" if self._await("G2", summary) else None
 
     def data_preparation(self):
         self._enter(Phase.dp)
         spec, profile = self.task_spec(), self.profile()
-        df = _stratified_sample(_labelled(store.load_dataset(self.run.dataset_id), spec.target), spec.target,
-                                self.preset["sample_rows"], self.settings.seed)
-        df.to_csv(self.dir / "train_sample.csv", index=False) if self.preset["sample_rows"] else None
+        scope = profile.scope
+        rows = scope.rows_used if scope and scope.sampled else None
+        df = stratified_sample(_labelled(store.load_dataset(self.run.dataset_id), spec.target), spec.target,
+                               rows, self.settings.seed)
+        df.to_csv(self.dir / "train_sample.csv", index=False) if rows else None
         plan = plan_features(profile, self.ctx)
         store.write_json(self.dir / "feature_plan.json", plan)
         cv = profile.cv_strategy
@@ -337,16 +342,6 @@ def _gate(run: Run, gate_id: str) -> Gate:
 def _labelled(df: pd.DataFrame, target: str) -> pd.DataFrame:
     """Training rows need a label; unlabeled rows are reported by the profiler and skipped."""
     return df[df[target].notna()].reset_index(drop=True)
-
-
-def _stratified_sample(df: pd.DataFrame, target: str, n: int | None, seed: int) -> pd.DataFrame:
-    """Sample ~n rows, keeping every class (small classes kept whole)."""
-    if not n or len(df) <= n:
-        return df
-    frac = n / len(df)
-    parts = [g.sample(n=min(len(g), max(math.ceil(len(g) * frac), 30)), random_state=seed)
-             for _, g in df.groupby(target)]
-    return pd.concat(parts).sample(frac=1, random_state=seed).reset_index(drop=True)
 
 
 def _drivers(model, top: int = 5) -> list[str]:
