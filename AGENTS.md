@@ -22,6 +22,7 @@ Read `README.md`, `docs/problem_brief.md` and `docs/data_dictionary.md` before t
 4. If the feature branch is behind `origin/main`, ask the user before rebasing:
    `git rebase origin/main`.
 5. Ask which **CRISP-DM phase** (section 3) the task belongs to, unless it is obvious.
+6. Make sure the task has a **GitHub issue** (section 2b). No issue, no branch.
 
 ## 2. Branching and git workflow
 
@@ -32,14 +33,57 @@ Read `README.md`, `docs/problem_brief.md` and `docs/data_dictionary.md` before t
   Examples: `du/missingness-profile`, `dp/date-interval-features`, `mod/lightgbm-class-weights`.
 - One branch per task, one owner per branch. Do not commit to someone else's branch
   without them saying so.
-- **Conventional commits**: `type(scope): subject`, imperative, lowercase, no trailing period.
-  Scope = CRISP-DM phase or module, e.g. `feat(dp): add lead-time features`.
+- **Always use conventional commits** (see section 2a). No exceptions, including WIP and fixups.
 - Commit small and often. Push the branch after each meaningful commit so others can see it.
 - Merge to `main` via pull request only. Before opening a PR:
   `git fetch && git rebase origin/main`, rerun the evaluation (section 5), paste the metrics
   into the PR description.
 - Never commit: `data/*.csv` changes, large model binaries, `.env`, credentials, notebook
   outputs with full data dumps. Generated artifacts go in `outputs/` (gitignored).
+
+## 2a. Conventional commits (mandatory)
+
+Every commit message follows [Conventional Commits](https://www.conventionalcommits.org/):
+
+```text
+type(scope): subject
+
+optional body: why, not what
+
+Refs #<issue>
+```
+
+- `type`: `feat`, `fix`, `docs`, `refactor`, `test`, `perf`, `chore`, `build`, `ci`, `exp`
+  (`exp` = an experiment whose result is logged but not necessarily kept).
+- `scope`: CRISP-DM phase (`bu`, `du`, `dp`, `mod`, `eval`, `dep`) or module name.
+- `subject`: imperative, lowercase, no trailing period, max ~72 chars.
+- One logical change per commit. If the subject needs "and", split the commit.
+- Reference the issue in the footer: `Refs #12` while working, `Closes #12` on the final commit.
+- Breaking changes (e.g. changed submission format or feature names) get `!` after the scope:
+  `feat(dp)!: rename date features`.
+
+Examples:
+- `feat(dp): add compliance-to-delivery lead time feature`
+- `exp(mod): try lightgbm with balanced class weights`
+- `fix(eval): group cv folds by assortment_wave_id`
+
+## 2b. Issue tracking with the gh CLI
+
+All work is tracked as GitHub issues, managed with the `gh` CLI. Agents use `gh`, not the web UI.
+
+- **Before starting a task**, find or create its issue:
+  - `gh issue list --state open` (check nobody else already has it)
+  - `gh issue create --title "<phase>: <task>" --label "<phase>" --body "<goal, done-criteria>"`
+  - `gh issue edit <n> --add-assignee @me`
+- **Branch from the issue**: `gh issue develop <n> --name <phase>/<short-description> --checkout`
+  links the branch to the issue automatically.
+- **While working**: post findings and metrics as comments,
+  `gh issue comment <n> --body "CV Macro-F1 0.61 with ..."`.
+- **Opening the PR**: `gh pr create --fill --base main` with `Closes #<n>` in the body.
+  Check CI and reviews with `gh pr checks` and `gh pr view --comments`.
+- Labels: one per CRISP-DM phase (`bu`, `du`, `dp`, `mod`, `eval`, `dep`) plus `bug`, `blocked`.
+  Create missing ones with `gh label create <name>`.
+- If `gh auth status` fails, ask the user to run `gh auth login`; do not work around it.
 
 ## 3. CRISP-DM structure
 
