@@ -534,18 +534,30 @@ class RunView {
         d != null ? h("div", { class: `delta ${d >= 0 ? "up" : "down"}` },
           `${d >= 0 ? "▲" : "▼"} ${fmt.num(Math.abs(d), 3)} vs baseline ${fmt.num(b[k], 3)}`) : null);
     });
+    const fpr = evaluation.fpr;
+    if (fpr) tiles.push(h("div", { class: "tile" },
+      h("div", { class: "label" }, "Macro FPR (lower is better)"),
+      h("div", { class: "value" }, fmt.num(fpr.macro, 4)),
+      h("div", { class: "delta" }, "share of other-class rows wrongly routed here")));
+    const spread = evaluation.fold_spread;
+    if (spread) tiles.push(h("div", { class: "tile" },
+      h("div", { class: "label" }, "Macro-F1 across folds"),
+      h("div", { class: "value" }, `± ${fmt.num(spread.std, 3)}`),
+      h("div", { class: "delta" }, `min ${fmt.num(spread.min, 3)} · max ${fmt.num(spread.max, 3)}`)));
     const per = Object.entries(evaluation.per_class).sort((a, b2) => a[1].f1 - b2[1].f1);
     const f1Chart = barChart({
       title: "F1 per class, weakest first",
-      items: per.map(([label, v]) => ({ label, value: v.f1, tooltip: [`F1 ${fmt.num(v.f1, 3)}`, label, `precision ${fmt.num(v.precision, 3)} · recall ${fmt.num(v.recall, 3)}`, `support ${fmt.int(v.support)}`] })),
+      items: per.map(([label, v]) => ({ label, value: v.f1, tooltip: [`F1 ${fmt.num(v.f1, 3)}`, label, `precision ${fmt.num(v.precision, 3)} · recall ${fmt.num(v.recall, 3)}`, fpr ? `FPR ${fmt.num(fpr.per_class[label], 4)}` : null, `support ${fmt.int(v.support)}`].filter(Boolean) })),
       max: 1,
       format: (v) => v.toFixed(2),
       tableColumns: [
         { key: "label", label: "class" },
         { key: "f1", label: "F1", num: true }, { key: "precision", label: "precision", num: true },
-        { key: "recall", label: "recall", num: true }, { key: "support", label: "support", num: true },
+        { key: "recall", label: "recall", num: true },
+        { key: "fpr", label: "FPR", num: true, render: (r) => (r.fpr == null ? "–" : fmt.num(r.fpr, 4)) },
+        { key: "support", label: "support", num: true },
       ],
-      tableRows: per.map(([label, v]) => ({ label, ...v })),
+      tableRows: per.map(([label, v]) => ({ label, ...v, fpr: fpr?.per_class?.[label] })),
     });
     const checks = Object.entries(evaluation.checks || {});
     const rob = evaluation.robustness;
@@ -554,8 +566,17 @@ class RunView {
       `Macro-F1 ${fmt.num(rob.metrics.macro_f1, 3)} on folds grouped by ${rob.group_column} `,
       `(main split ${fmt.num(m.macro_f1, 3)}, drop ${fmt.num(m.macro_f1 - rob.metrics.macro_f1, 3)}). `,
       h("span", { class: "muted" }, "Shows how much the score relies on groups that also appear in training.")) : null;
+    const weak = evaluation.weakest_classes || [];
+    const weakNote = weak.length ? h("p", { class: "small" }, h("strong", {}, "Weakest classes: "),
+      weak.map((w) => `${w.label} (F1 ${fmt.num(w.f1, 3)}, recall ${fmt.num(w.recall, 3)}, n=${fmt.int(w.support)})`).join(" · ")) : null;
+    const rc = evaluation.recomputed;
+    const rcNote = rc ? h("p", { class: "small muted" }, rc.matches
+      ? "The validator re-scored the saved predictions itself; the numbers match Phase 4."
+      : `The validator's re-score differs from Phase 4 by ${fmt.num(rc.max_abs_diff, 4)}.`) : null;
     this.el.evaluation.append(card("Evaluation (out-of-fold)",
       h("div", { class: "tiles" }, tiles),
+      rcNote,
+      weakNote,
       robNote,
       checks.length ? h("ul", { class: "gates", "aria-label": "Validator checks" },
         checks.map(([k, ok]) => h("li", {}, badge(ok ? "good" : "bad", ok ? "✓" : "✕", k.replaceAll("_", " "))))) : null,

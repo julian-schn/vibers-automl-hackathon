@@ -20,16 +20,17 @@ from src.agents.requirements import propose_task_spec, read_docs
 from src.agents.experimenter import run_experiments, tune_and_select
 from src.agents.feature import plan_features
 from src.agents.profiler import run_profiler
-from src.agents.validator import validate, validate_submission
+from src.agents.validator import recompute, robustness_check, validate, validate_submission
 from src.config import ROOT, get_settings
 from src.llm.client import TokenMeter
 from src.evaluation.decision import decide_go, log_decision, success_criteria
 from src.evaluation.leakage_audit import audit_leakage
-from src.evaluation.score import confusion, score
+from src.evaluation.report import evaluation_markdown
+from src.evaluation.score import confusion
 from src.models.catalog import DEFAULT_MODEL
 from src.models.ensemble import MeanEnsemble
 from src.models.portfolio import build_estimator
-from src.models.train_cv import build_model, fit_full, train_cv
+from src.models.train_cv import build_model, fit_full
 from src.models.weights import predict_labels, weight_vector, weighted_argmax
 from src.features.checks import leakage_checks
 from src.features.transforms import TabularFeatures
@@ -38,7 +39,7 @@ from src.pipeline.llm_view import profile_for_llm
 from src.pipeline.profile import stratified_sample
 from src.pipeline.schema import write_schema
 from src.schemas.experiment import CVReport
-from src.schemas.profile import CVStrategy, Profile
+from src.schemas.profile import Profile
 from src.schemas.run import Gate, GateStatus, Phase, Run, RunCreate, RunStatus
 from src.schemas.task_spec import TaskSpec
 
@@ -347,7 +348,6 @@ class Orchestrator:
         report = CVReport(
             metrics=sel.metrics, per_class=sel.per_class, labels=sel.classes,
             confusion_matrix=confusion(y, sel.oof_pred, sel.classes), baseline=base,
-            robustness=self._robustness(df, X, y, sel),
         )
         store.write_json(self.dir / "cv_report.json", report.model_dump())
         self.run.best_metrics = {k: v for k, v in sel.metrics.items() if k != "rows_evaluated"}
@@ -361,8 +361,8 @@ class Orchestrator:
         # soft gate: a quick run that loses to the baseline still deploys, but is flagged
         self._gate("G4", ok, f"macro_f1 {f1:.4f} vs baseline {base['macro_f1']:.4f}", hard=False)
 
-    def _robustness(self, df, X, y, sel) -> dict[str, Any] | None:
-        """Re-score the best config on folds grouped by the detected grouping key (AGENTS.md 4)."""
+    def _robustness(self, df, best_cfg, report) -> dict[str, Any] | None:
+        """Grouped re-score of the selected config, run by the validator (AGENTS.md 4)."""
         group = self.profile().cv_strategy.robustness_group_column
         if not group or not self.preset.get("robustness_check") or group not in df.columns:
             return None
@@ -371,26 +371,10 @@ class Orchestrator:
                             rationale=[self.ctx.time_note(), "the check is optional; the main CV score stays valid"],
                             source="rules")
             return None
-        self._step(f"robustness check: best config on folds grouped by {group}", {"group_column": group})
-        g_folds = make_folds(y, CVStrategy(kind="stratified_group", group_column=group), df[group],
-                             self.preset["n_splits"], self.settings.seed)
-        runs = [train_cv(X, y, g_folds, m.params, m.feature_options, seed=self.settings.seed,
-                         variant=m.variant, estimator=build_estimator(m.model, m.params)) for m in sel.members]
-        proba = np.mean([r.oof_proba for r in runs], axis=0)
-        pred = np.array(sel.classes)[weighted_argmax(proba, None if sel.weights is None else np.array(sel.weights))]
-        metrics = score(y, pred)["metrics"]
-        main, robust = sel.metrics["macro_f1"], metrics["macro_f1"]
-        missing = sorted(set(sel.classes) - set(pred))
-        self.ctx.decide(
-            "orchestrator", "Robustness check on grouped folds", f"Macro-F1 {robust:.4f} (main split {main:.4f})",
-            rationale=[f"same config (members, ensemble, weights) re-scored with StratifiedGroupKFold on '{group}', "
-                       f"{self.preset['n_splits']} folds",
-                       f"drop of {main - robust:.4f}: how much the score relies on groups seen in training",
-                       f"classes never predicted when grouped: {', '.join(missing)}" if missing
-                       else "every class is still predicted"],
-            source="metrics")
-        return {"group_column": group, "n_splits": self.preset["n_splits"],
-                "metrics": {k: v for k, v in metrics.items() if k != "rows_evaluated"}}
+        spec = self.task_spec()
+        return robustness_check(df.reset_index(drop=True), self._X(df, spec).reset_index(drop=True), df[spec.target],
+                                best_cfg, report.labels, group, self.preset["n_splits"], self.settings.seed,
+                                report.metrics["macro_f1"], self.ctx)
 
     def evaluation(self):
         self._enter(Phase.eval)
@@ -407,6 +391,13 @@ class Orchestrator:
                         fold_macro_f1=[], seconds=0)
         checks = validate(best, report.baseline, spec.target, list(self._X(df, spec).columns), self.ctx)
         report.checks = checks
+        y = df[spec.target].astype(str).reset_index(drop=True)
+        rc = recompute(y, oof, report.labels, best_cfg.get("class_weights"), report.metrics, report.baseline,
+                       best_cfg.get("fold_macro_f1", []), self.ctx)
+        report = report.model_copy(update={k: rc[k] for k in ("fpr", "fold_spread", "weakest_classes",
+                                                               "baseline_gap", "recomputed")})
+        report.robustness = self._robustness(df, best_cfg, report)
+        (self.dir / "evaluation_report.md").write_text(evaluation_markdown(report, spec.target))
         store.write_json(self.dir / "cv_report.json", report.model_dump())
         return self._go_no_go(spec, df, folds, checks)
 

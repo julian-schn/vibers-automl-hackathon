@@ -137,6 +137,23 @@ for other models only ("only CatBoost"). G1 also checks that the task_spec is co
 The agent was renamed `business` → `requirements`; overrides under `business:` in
 `configs/agents.local.yaml` still apply.
 
+### Phase 5: validator recomputes, FPR
+
+The validator re-scores `oof_proba.npy` + `best_model.json` (class weights applied) with
+`baseline/evaluate.py`, independent of the experimenter, and extends `GET /runs/{id}/evaluation`
+(`cv_report.json`) with:
+
+| Field | Meaning |
+|---|---|
+| `fpr` | `{per_class: {label: FP/(FP+TN)}, macro}` (lower is better) |
+| `fold_spread` | Macro-F1 across CV folds: `{mean, std, min, max}` |
+| `weakest_classes` | 3 lowest-F1 classes: `{label, f1, recall, fpr, support}` |
+| `baseline_gap` | selected minus DecisionTree, per metric |
+| `recomputed` | `{matches, max_abs_diff}`: validator vs Phase 4 numbers |
+| `robustness` | grouped CV re-score, now run by the validator in Phase 5 (was Phase 4) |
+
+`evaluation_report.md` in the run folder is the human-readable version.
+
 ### Hard budget
 
 `task_spec.budget.max_minutes` and `max_tokens` are hard limits for one run. Defaults come from
@@ -280,5 +297,5 @@ in `agents.local.yaml` is ignored.
 
 Everything lives under `outputs/` (gitignored): `datasets/<id>/`, `runs/<id>/`
 (`task_spec.yaml`, `profile.json`, `feature_plan.json`, `folds.json`, `experiments.jsonl`,
-`cv_report.json`, `submission.csv`, `events.jsonl`), `models/<id>/`.
+`cv_report.json`, `evaluation_report.md`, `submission.csv`, `events.jsonl`), `models/<id>/`.
 Override with `AUTOML_OUTPUTS_DIR`.
