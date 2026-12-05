@@ -21,7 +21,7 @@ defaults:
 
 agents:
   requirements: {}        # prompt + project docs + CSV header -> task_spec (old name "business" still read)
-  feature: {enabled: false}
+  feature: {}             # profile view -> feature ops (JSON), kept only if the ablation improves Macro-F1
   experimenter: {enabled: false}
   validator: {enabled: false}
   translator: {}          # prediction -> plain-language explanation

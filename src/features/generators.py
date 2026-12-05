@@ -23,6 +23,8 @@ ORIGINS = {"__minus__": "date_diff", "__far_future": "special_value", "__missing
 
 
 def origin(feature: str) -> str:
+    if feature.startswith("llm__"):
+        return "llm"
     return next((g for sfx, g in ORIGINS.items() if sfx in feature), "raw")
 
 
